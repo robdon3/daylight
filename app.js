@@ -606,6 +606,7 @@ async function goToPlace(p) {                      // p: {name, admin, lat, lon,
   me.county = p.county ? { ...p.county, key: placeKey(p) } : null;
   me.away = !p.here; browse = null;
   save();
+  places = []; byId = new Map(); placeByName = new Map(); events = []; eventsMeta = null; guide = null; paperCfg = null; pack = null; loadedFor = ''; loadState = 'loading';   // nothing from the last place may linger
   closeSheet(); resetSearch(); filter = 'near'; mapFresh = true; centered = true;
   if (p.seat && me.county) {                       // a county was picked: open on its county seat
     toast(`Opening ${p.name}…`);
@@ -797,7 +798,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 8;
+const APP_V = 9;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
