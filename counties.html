@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daylight for counties</title>
+<meta name="description" content="Daylight puts a county's places, events, services and daily paper on one map. It works in every U.S. county today; a county can make its edition official.">
+<meta name="theme-color" content="#0b1026">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root { --bg: #f5efe2; --card: #fffaf0; --ink: #221e16; --mute: #5f584c; --line: #e2d8c3; --sun: #b87400; --sun-bg: #ffc94a; --sun-ink: #2b1d00;
+    --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif; --sans: system-ui, -apple-system, "Helvetica Neue", sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0e1220; --card: #181d30; --ink: #ece6d8; --mute: #a9adbf; --line: #2a304a; --sun: #ffc94a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--sans); }
+  header { background: linear-gradient(#0b1026, #27356b 55%, #a8566f 100%); color: #fff; padding: 56px 22px 44px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .mark { font: 700 15px/1 var(--serif); letter-spacing: .26em; opacity: .9; }
+  h1 { font: 700 clamp(30px, 6vw, 44px)/1.12 var(--serif); margin: 18px 0 14px; }
+  header p { font-size: 19px; margin: 0 0 26px; max-width: 34em; }
+  main { padding: 34px 22px 60px; }
+  h2 { font: 700 24px/1.2 var(--serif); margin: 40px 0 10px; }
+  h2:first-child { margin-top: 0; }
+  p { margin: 0 0 14px; }
+  ul { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 7px; }
+  a { color: var(--sun); }
+  .finder { background: rgba(10,14,34,.55); border: 1px solid rgba(255,255,255,.35); border-radius: 16px; padding: 16px; max-width: 520px; }
+  .finder label { display: block; font-weight: 700; margin-bottom: 8px; }
+  .finder input { width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.55); background: #fff; color: #221e16; font: inherit; }
+  #hits { display: grid; gap: 6px; margin-top: 10px; }
+  #hits a { display: block; background: var(--sun-bg); color: var(--sun-ink); text-decoration: none; font-weight: 700; padding: 11px 14px; border-radius: 12px; }
+  #hits a small { font-weight: 500; }
+  #hits p { margin: 0; font-size: 15px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 6px; margin: 14px 0; }
+  .two { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .fine { font-size: 14px; color: var(--mute); }
+  :focus-visible { outline: 3px solid var(--sun-bg); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="mark">DAYLIGHT</div>
+  <h1>Your county, in every resident's pocket.</h1>
+  <p>Daylight puts a county's places, events, services and daily paper on one map. It is a web app: no download, no account. It already has an edition for every county in the United States, and a county can make its own edition official.</p>
+  <div class="finder">
+    <label for="q">See your county's edition</label>
+    <input id="q" type="search" placeholder="County name, like Loudoun or Cook" autocomplete="off">
+    <div id="hits" aria-live="polite"></div>
+  </div>
+</div></header>
+<main><div class="wrap">
+  <h2>What every county has today, with nothing to set up</h2>
+  <ul>
+    <li><b>A map of the county's places</b> in nine groups, from parks and libraries to government offices, clinics and transit, read from OpenStreetMap.</li>
+    <li><b>A daily paper</b> assembled each morning on the resident's phone: the National Weather Service forecast and any active warnings, air quality, sunrise and sunset, the county's main river gauge, and federal disaster declarations.</li>
+    <li><b>A guide</b> to getting things done: the official county website, voting, motor vehicles, benefits, 211, 911 and 988.</li>
+    <li><b>Ideas and plans:</b> what to do tonight, with kids, for free or on a rainy day; plans with several stops that residents share by link.</li>
+  </ul>
+
+  <h2>What a county adds to make it official</h2>
+  <p>A county edition is a small set of plain files, called a pack. The <a href="./?c=51013">Arlington County, Virginia edition</a> shows what a pack adds:</p>
+  <div class="two">
+    <div class="card"><p><b>Your calendars.</b> Library programs, school events, parks and recreation, board and commission meetings, in one list and pinned on the map. Refreshed every hour.</p></div>
+    <div class="card"><p><b>Your news.</b> Press releases and the local newsrooms you choose, as numbered items on the front page, each one linking to the original.</p></div>
+    <div class="card"><p><b>Your services.</b> Report a problem, pay a bill, permits, trash and recycling, meetings, in the words residents use, each with a "nearest office" button.</p></div>
+    <div class="card"><p><b>Your warnings on top.</b> An active weather alert takes the top line of every screen. Local notices can use the same line.</p></div>
+  </div>
+
+  <h2>Why it suits a government</h2>
+  <ul>
+    <li><b>Nothing about residents is collected.</b> There are no accounts, no ads and no tracking. A resident's plans, notes and saved places stay on their own phone, because there is no Daylight server to send them to.</li>
+    <li><b>No app store.</b> Residents open a link or scan a code, and can add it to their Home Screen. Updates arrive on their own.</li>
+    <li><b>Small.</b> About one megabyte on a phone. Each new area or edition replaces the last, so it does not grow.</li>
+    <li><b>Built for everyone.</b> Labeled controls, keyboard and screen-reader support, readable contrast, and text that zooms. It is built toward WCAG 2.1 AA and has not yet had an independent audit.</li>
+    <li><b>Every line is sourced.</b> Each item names where it came from and opens the original. Nothing is written by Daylight.</li>
+    <li><b>Nothing to host.</b> The whole service is static files. A county's pack can be read, checked and kept by the county.</li>
+  </ul>
+
+  <h2>How a county edition is made</h2>
+  <ul>
+    <li>The county lists its public feeds: calendars, news, service pages.</li>
+    <li>They are written into a pack: a handful of small files described in the <a href="https://github.com/robdon3/daylight/blob/main/docs/county-pack.md">pack format</a>.</li>
+    <li>A scheduled job re-reads the calendars every hour. Residents see changes the next time they open the app.</li>
+  </ul>
+
+  <p class="fine">Daylight is an independent project. It is not affiliated with Arlington County or any other government, and the automatic editions are not official publications of the counties they describe.</p>
+</div></main>
+<script>
+(async () => {
+  const q = document.getElementById('q'), hits = document.getElementById('hits');
+  const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let data = null;
+  try { data = await (await fetch('data/us-counties.json')).json(); } catch { hits.innerHTML = '<p>The county list could not load. Open <a href="./" style="color:#fff">Daylight</a> and search there.</p>'; return; }
+  const hay = data.counties.map((r) => { const st = data.states[r[0].slice(0, 2)] || ['', '']; return norm(`${r[1]} ${st[0]} ${st[1]}`); });
+  q.addEventListener('input', () => {
+    const words = norm(q.value).split(' ').filter(Boolean);
+    if (!words.length) { hits.innerHTML = ''; return; }
+    const found = data.counties.map((r, i) => [r, hay[i]]).filter(([, h]) => words.every((w) => h.includes(w)))
+      .sort((a, b) => (b[1].startsWith(words[0]) - a[1].startsWith(words[0])) || b[0][4] - a[0][4]).slice(0, 5);
+    hits.innerHTML = found.map(([r]) => `<a href="./?c=${r[0]}">${esc(r[1])}, ${esc((data.states[r[0].slice(0, 2)] || ['', ''])[1])} <small>open this edition</small></a>`).join('')
+      || '<p>No county by that name. Try just the first word.</p>';
+  });
+})();
+</script>
+</body>
+</html>

@@ -55,10 +55,10 @@ def norm(s):
 QUERY = '[out:json][timeout:180];' + AREA + '''(
  nwr["leisure"~"^(park|nature_reserve|garden|playground|dog_park|sports_centre|fitness_centre|swimming_pool|pitch|track|ice_rink|golf_course|miniature_golf|bowling_alley|stadium|dance|fitness_station)$"](area.a);
  nwr["landuse"="allotments"](area.a);
- nwr["amenity"~"^(community_centre|social_centre|place_of_worship|social_facility|coworking_space|library|theatre|cinema|arts_centre|music_venue|events_venue|cafe|restaurant|bar|pub|biergarten|ice_cream|marketplace|townhall|courthouse|police|fire_station|post_office|school|college|university|recycling|pharmacy|hospital|clinic|bank|veterinary|childcare|kindergarten|toilets|drinking_water|bicycle_rental|bus_station|car_sharing|charging_station|bicycle_repair_station)$"](area.a);
+ nwr["amenity"~"^(community_centre|social_centre|place_of_worship|social_facility|coworking_space|library|theatre|cinema|arts_centre|music_venue|events_venue|cafe|restaurant|bar|pub|biergarten|ice_cream|marketplace|townhall|courthouse|police|fire_station|post_office|school|college|university|recycling|pharmacy|hospital|clinic|bank|veterinary|childcare|kindergarten|toilets|drinking_water|bicycle_rental|bus_station|car_sharing|charging_station|bicycle_repair_station|fast_food|car_rental|fuel)$"](area.a);
  nwr["club"](area.a);
  nwr["office"~"^(association|ngo|government|charity|foundation)$"](area.a);
- nwr["tourism"~"^(museum|gallery|artwork|attraction|viewpoint)$"](area.a);
+ nwr["tourism"~"^(museum|gallery|artwork|attraction|viewpoint|hotel|motel|guest_house|hostel)$"](area.a);
  nwr["historic"]["name"](area.a);
  nwr["shop"~"^(bakery|supermarket|greengrocer|laundry|dry_cleaning|hardware|doityourself|bicycle|books)$"](area.a);
  nwr["railway"="station"](area.a);
@@ -92,6 +92,10 @@ def classify(t):
     if t.get('historic'): return 'memorial' if t['historic'] in ('memorial', 'monument') else 'historic'
     if am == 'cafe': return 'cafe'
     if am == 'restaurant': return 'restaurant'
+    if am == 'fast_food': return 'fastfood' if t.get('name') else None
+    if to in ('hotel', 'motel', 'guest_house', 'hostel'): return 'hotel' if t.get('name') else None
+    if am == 'car_rental': return 'carrental' if t.get('name') else None
+    if am == 'fuel': return 'fuel' if t.get('name') or t.get('brand') else None
     if am in ('bar', 'pub', 'biergarten') or t.get('craft') == 'brewery': return 'bar'
     if sh == 'bakery': return 'bakery'
     if am == 'ice_cream': return 'icecream'
@@ -191,7 +195,7 @@ def build_places():
             continue
         lat = e.get('lat') or (e.get('center') or {}).get('lat')
         lon = e.get('lon') or (e.get('center') or {}).get('lon')
-        name = (t.get('name:en') or t.get('name') or NAMELESS.get(kind) or '').strip()
+        name = (t.get('name:en') or t.get('name') or t.get('brand') or NAMELESS.get(kind) or '').strip()
         if not (lat and lon and name):
             continue
         key = (kind, norm(name), round(lat, 3), round(lon, 3))

@@ -9,10 +9,11 @@ const GROUPS = [
   ['active', 'Sport & fitness', '#e4572e', ['sportscentre', 'fitness', 'pool', 'pitch', 'track', 'icerink', 'golf', 'bowling', 'outgym']],
   ['community', 'Community & clubs', '#8a52d9', ['community', 'club', 'nonprofit', 'support', 'worship', 'cowork']],
   ['culture', 'Arts & history', '#12909c', ['library', 'museum', 'gallery', 'theatre', 'cinema', 'arts', 'artwork', 'memorial', 'historic', 'sight', 'books']],
-  ['food', 'Food & drink', '#b9770e', ['cafe', 'restaurant', 'bar', 'bakery', 'icecream', 'market']],
+  ['food', 'Food & drink', '#b9770e', ['cafe', 'restaurant', 'fastfood', 'bar', 'bakery', 'icecream', 'market']],
   ['civic', 'Government & civic', '#3b7dd8', ['townhall', 'govoffice', 'court', 'police', 'fire', 'post', 'school', 'college', 'recycling']],
   ['daily', 'Everyday needs', '#6b7280', ['grocery', 'pharmacy', 'hospital', 'clinic', 'bank', 'laundry', 'hardware', 'bikeshop', 'vet', 'childcare', 'toilets', 'water']],
-  ['transit', 'Getting around', '#d6457a', ['metro', 'rail', 'bus', 'bikeshare', 'carshare', 'charging', 'bikefix']],
+  ['transit', 'Getting around', '#d6457a', ['metro', 'rail', 'bus', 'bikeshare', 'carshare', 'bikefix']],
+  ['travel', 'Stay & drive', '#0f766e', ['hotel', 'carrental', 'fuel', 'charging']],
 ];
 const KIND = { park: 'Park', nature: 'Nature area', garden: 'Garden', cgarden: 'Community garden', playground: 'Playground', dogpark: 'Dog park',
   viewpoint: 'Viewpoint', sportscentre: 'Sports center', fitness: 'Gym', pool: 'Pool', pitch: 'Field or court', track: 'Track', icerink: 'Ice rink',
@@ -24,7 +25,7 @@ const KIND = { park: 'Park', nature: 'Nature area', garden: 'Garden', cgarden: '
   post: 'Post office', school: 'School', college: 'College', recycling: 'Recycling center', grocery: 'Grocery', pharmacy: 'Pharmacy',
   hospital: 'Hospital', clinic: 'Clinic', bank: 'Bank', laundry: 'Laundry', hardware: 'Hardware', bikeshop: 'Bike shop', vet: 'Vet',
   childcare: 'Childcare', toilets: 'Public toilets', water: 'Drinking water', metro: 'Metro station', rail: 'Rail station', bus: 'Bus station',
-  bikeshare: 'Bikeshare dock', carshare: 'Car share', charging: 'EV charging', bikefix: 'Bike repair stand' };
+  bikeshare: 'Bikeshare dock', carshare: 'Car share', charging: 'EV charging', bikefix: 'Bike repair stand', fastfood: 'Quick bite', hotel: 'Hotel', carrental: 'Car rental', fuel: 'Gas station' };
 const GROUP_OF = {};
 GROUPS.forEach(([id, title, color, kinds]) => kinds.forEach((k) => { GROUP_OF[k] = { id, title, color }; }));
 const NEAR_GROUPS = ['outdoors', 'active', 'community', 'culture', 'civic'];          // what "Near me" shows
@@ -33,14 +34,7 @@ const QUICK = [['library', 'Library'], ['park', 'Park'], ['metro', 'Metro'], ['g
   ['toilets', 'Toilets'], ['post', 'Post office'], ['bikeshare', 'Bikeshare']];
 const ECAT = { library: ['Library', '#12909c'], schools: ['Schools', '#3b7dd8'], community: ['Community', '#8a52d9'], mine: ['My plan', '#e09600'] };
 // counties with a prepared data pack (places, events, guide). Anywhere else, places are read live around you.
-const PACKS = [{ id: 'arlington-va', name: 'Arlington County', admin: 'Virginia', bbox: [38.827, -77.173, 38.935, -77.031], center: [38.8816, -77.0910] }];
-const US = { AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut',
-  DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana',
-  IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan',
-  MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire',
-  NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma',
-  OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas',
-  UT: 'Utah', VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming' };
+const PACKS = [{ id: 'arlington-va', fips: '51013', st: 'VA', name: 'Arlington County', admin: 'Virginia', bbox: [38.827, -77.173, 38.935, -77.031], center: [38.8816, -77.0910] }];
 const WMO = { 0: 'clear', 1: 'mostly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'fog', 51: 'light drizzle',
   53: 'drizzle', 55: 'heavy drizzle', 56: 'freezing drizzle', 57: 'freezing drizzle', 61: 'light rain', 63: 'rain',
   65: 'heavy rain', 66: 'freezing rain', 67: 'freezing rain', 71: 'light snow', 73: 'snow', 75: 'heavy snow',
@@ -65,8 +59,10 @@ const LIVE_RULES = [
   ['leisure', 'garden', 'garden', 1], ['leisure', 'playground', 'playground'], ['leisure', 'dog_park', 'dogpark'],
   ['leisure', 'sports_centre|stadium', 'sportscentre', 1], ['leisure', 'fitness_centre', 'fitness', 1], ['leisure', 'swimming_pool', 'pool', 1],
   ['leisure', 'pitch', 'pitch', 1], ['leisure', 'track', 'track', 1], ['leisure', 'ice_rink', 'icerink'], ['leisure', 'golf_course', 'golf'],
+  ['amenity', 'fast_food', 'fastfood', 1], ['tourism', 'hotel|motel|guest_house|hostel', 'hotel', 1], ['amenity', 'car_rental', 'carrental', 1],
+  ['amenity', 'fuel', 'fuel', 1], ['amenity', 'charging_station', 'charging'],
 ].map(([k, v, kind, named]) => [k, new RegExp(`^(${v})$`), kind, !!named]);
-const NAMELESS = { playground: 'Playground', dogpark: 'Dog park', toilets: 'Public toilets', water: 'Drinking fountain' };
+const NAMELESS = { playground: 'Playground', dogpark: 'Dog park', toilets: 'Public toilets', water: 'Drinking fountain', charging: 'EV charging' };
 
 // ------------------------------------------------------------------ small helpers
 const K_ME = 'daylight.me', K_OLD = 'daylight.state', K_WEATHER = 'daylight.weather', K_LIVE = 'daylight.live', K_PAPER = 'daylight.paper';
@@ -118,7 +114,7 @@ let wx = readJSON(K_WEATHER);
 let tab = 'map';
 let pack = null, guide = null, eventsMeta = null, paperCfg = null, loadState = 'idle', loadedFor = '';
 let places = [], byId = new Map(), placeByName = new Map(), events = [];
-const origin = () => pos || me.town || { lat: PACKS[0].center[0], lon: PACKS[0].center[1] };
+const origin = () => (!me.away && pos) || me.town || { lat: PACKS[0].center[0], lon: PACKS[0].center[1] };
 const packFor = (o) => PACKS.find((p) => o.lat > p.bbox[0] - 0.02 && o.lat < p.bbox[2] + 0.02 && o.lon > p.bbox[1] - 0.02 && o.lon < p.bbox[3] + 0.02) || null;
 
 // ------------------------------------------------------------------ the real world
@@ -150,20 +146,6 @@ async function getWeather() {
     writeJSON(K_WEATHER, n);
     return n;
   } catch { return w && w.key === key && t - w.at < 6 * 3600e3 ? w : null; }
-}
-async function geocode(text) {
-  let [name, qual = ''] = text.split(',').map((s) => s.trim());
-  qual = US[qual.toUpperCase()] || qual;
-  const res = (await fetchJSON('https://geocoding-api.open-meteo.com/v1/search?' +
-    new URLSearchParams({ name, count: 20, language: 'en' }))).results || [];
-  let r = res;
-  if (qual) {
-    const q = qual.toLowerCase();
-    r = res.filter((x) => [x.admin1, x.country, x.country_code].some((v) => String(v || '').toLowerCase() === q));
-  }
-  if (!r.length) return null;
-  const best = r.reduce((a, b) => ((b.population || 0) > (a.population || 0) ? b : a));
-  return { name: best.name, admin: best.admin1 || best.country || '', lat: best.latitude, lon: best.longitude };
 }
 async function reverseName(p) {    // a name for "where I am"; coordinates rounded to about half a mile
   try {
@@ -243,14 +225,17 @@ function overpass(q, timeout) {   // ask one map server; if it is slow or down, 
 async function liveRows(o) {       // no pack here: read what's within about two miles from OpenStreetMap
   const c = readJSON(K_LIVE);
   if (c && km(c.lat, c.lon, o.lat, o.lon) < 1.5 && Date.now() - c.at < 14 * 864e5) return c.rows;
-  const a = `(around:3500,${o.lat.toFixed(3)},${o.lon.toFixed(3)})`;
+  let rows = [];
+  for (const reach of [3500, 12000]) {             // towns fill up within two miles; the countryside needs a wider circle
+  const a = `(around:${reach},${o.lat.toFixed(3)},${o.lon.toFixed(3)})`;
   const sel = ['["leisure"~"^(park|nature_reserve|garden|playground|dog_park|sports_centre|stadium|fitness_centre|swimming_pool|pitch|track|ice_rink|golf_course)$"]',
-    '["amenity"~"^(library|community_centre|social_centre|place_of_worship|social_facility|theatre|cinema|arts_centre|music_venue|events_venue|cafe|restaurant|bar|pub|biergarten|marketplace|townhall|courthouse|police|fire_station|post_office|school|college|university|pharmacy|hospital|clinic|bank|toilets|drinking_water|bicycle_rental|bus_station)$"]',
-    '["club"]', '["office"~"^(association|ngo|government|charity|foundation)$"]', '["tourism"~"^(museum|gallery|artwork|attraction|viewpoint)$"]',
+    '["amenity"~"^(library|community_centre|social_centre|place_of_worship|social_facility|theatre|cinema|arts_centre|music_venue|events_venue|cafe|restaurant|bar|pub|biergarten|marketplace|townhall|courthouse|police|fire_station|post_office|school|college|university|pharmacy|hospital|clinic|bank|toilets|drinking_water|bicycle_rental|bus_station|fast_food|car_rental|fuel|charging_station)$"]',
+    '["club"]', '["office"~"^(association|ngo|government|charity|foundation)$"]', '["tourism"~"^(museum|gallery|artwork|attraction|viewpoint|hotel|motel|guest_house|hostel)$"]',
     '["historic"~"^(memorial|monument)$"]["name"]', '["shop"~"^(bakery|supermarket|greengrocer|laundry|dry_cleaning|hardware|doityourself|bicycle|books)$"]',
     '["railway"="station"]'];
-  const els = await overpass(`[out:json][timeout:40];(${sel.map((s) => `nwr${s}${a};`).join('')});out center tags 4000;`, 45000);
-  const seen = new Set(), rows = [];
+  const els = await overpass(`[out:json][timeout:40];(${sel.map((s) => `nwr${s}${a};`).join('')});out center tags 2500;`, 45000);
+  const seen = new Set();
+  rows = [];
   for (const e of els) {
     const t = e.tags || {};
     const rule = LIVE_RULES.find(([k, re]) => t[k] && re.test(t[k]));
@@ -263,18 +248,20 @@ async function liveRows(o) {       // no pack here: read what's within about two
     seen.add(key);
     const x = {};
     if (t['addr:street']) x.a = [t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ');
-    if (/^https?:/.test(t.website || '')) x.w = t.website;
-    if (t.phone) x.p = t.phone;
-    if (t.opening_hours) x.h = t.opening_hours;
+    if (/^https?:/.test(t.website || '')) x.w = t.website.slice(0, 120);
+    if (t.phone) x.p = t.phone.slice(0, 24);
+    if (t.opening_hours) x.h = t.opening_hours.slice(0, 80);      // kept short: this list is stored on the phone
     rows.push([kind, name, +lat.toFixed(5), +lon.toFixed(5), x]);
+  }
+  if (rows.length >= 60) break;
   }
   writeJSON(K_LIVE, { lat: o.lat, lon: o.lon, at: Date.now(), rows });
   return rows;
 }
 const liveKey = (o) => `live:${o.lat.toFixed(2)},${o.lon.toFixed(2)}`;
-let loadJob = null;
+let loadJob = null, browse = null, liveSpot = null;   // browse: a spot you panned to and asked to load
 function loadData(force) {         // one load at a time; picks the pack for where you are
-  const o = origin(), p = packFor(o);
+  const o = browse || origin(), p = browse ? null : packFor(o);
   const key = p ? p.id : liveKey(o);
   if (loadJob) return loadJob;
   if (!force && key === loadedFor && places.length) return Promise.resolve();
@@ -288,13 +275,15 @@ function loadData(force) {         // one load at a time; picks the pack for whe
           fetchJSON(base + 'paper.json', {}, 30000).catch(() => null)]);
         pack = p; guide = gd; paperCfg = pp; eventsMeta = ev ? { at: ev.at, sources: ev.sources } : null;
         setPlaces(pl.places); setEvents(ev && ev.events);
+        if (!me.county || me.county.fips !== p.fips) { me.county = { fips: p.fips, name: p.name, st: p.st, state: p.admin, lat: p.center[0], lon: p.center[1], key: placeKey(o) }; save(); countyFacts(); }
       } else {
         pack = null; guide = null; paperCfg = null; eventsMeta = null;
-        setPlaces(await liveRows(o)); setEvents([]);
+        if (!browse) resolveCounty().then(() => { if ($('#sheet').hidden && !typingNow()) render(); printPaper().then(() => { markTabs(); }); });
+        setPlaces(await liveRows(o)); setEvents([]); liveSpot = { lat: o.lat, lon: o.lon };
       }
       loadedFor = key; loadState = 'ready'; liveAt = 0;
     } catch (e) { loadState = places.length ? 'ready' : 'failed'; }
-    loadJob = null; mapFresh = true; render(); refreshLive();
+    loadJob = null; mapFresh = !browse; render(); refreshLive();
   })();
   return loadJob;
 }
@@ -332,7 +321,7 @@ function icsFor(e) {
 }
 const b64 = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
-const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '' }))}`;
+const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [x.n, x.lat, x.lon]) }))}`;
 
 // ------------------------------------------------------------------ sky
 const STARS = [[22, 18], [58, 44], [96, 12], [131, 58], [170, 26], [205, 8], [238, 49], [272, 20], [301, 62], [333, 30], [362, 12], [78, 78], [318, 88], [190, 70]];
@@ -403,6 +392,7 @@ function renderSky() {
 }
 
 // ------------------------------------------------------------------ views
+const PIN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 22s-7-6.4-7-12a7 7 0 0 1 14 0c0 5.6-7 12-7 12zm0-9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>';
 function viewWelcome() {
   return `<div class="welcome">
     <h1>DAYLIGHT</h1>
@@ -414,8 +404,9 @@ function viewWelcome() {
       <li>Your circles, your plans, the places you've been.</li>
     </ul>
     <button class="primary" data-act="ob-locate">Use my location</button>
-    <div class="or">or type your town</div>
-    <form data-form="town"><input name="town" placeholder="Arlington, VA" autocomplete="off" enterkeyhint="go"><button>Go</button></form>
+    <div class="or">or find any county, city or ZIP in the United States</div>
+    <form data-form="where"><input id="pq" type="search" aria-label="County, city or ZIP code" placeholder="Loudoun County, Austin, 60614…" autocomplete="off" enterkeyhint="search"><button>Go</button></form>
+    <div class="sugg" id="pres" aria-live="polite"></div>
     <div class="err" id="ob-err"></div>
     <p class="fine">No account. What you save stays in this browser. Your location is used on this device to sort what's near you.</p>
   </div>`;
@@ -450,13 +441,14 @@ function viewEvents() {
   }
   if (day) body += '</ul>';
   if (list.length > eshow) body += `<button class="ghost" data-act="more-events">Show more (${list.length - eshow} left)</button>`;
-  if (!list.length) body = `<p class="empty">${loadState === 'loading' ? 'Loading the calendars…' : !pack ? 'There are no public calendars for this area yet. Your own plans still show here.' : 'Nothing listed for this window. Try a wider one.'}</p>`;
+  if (!list.length) body = `<p class="empty">${loadState === 'loading' ? 'Loading the calendars…' : !pack ? `No public calendar is connected for ${esc(hereName())} yet. Your own plans show here, and the links below search the big event sites.` : 'Nothing listed for this window. Try a wider one.'}</p>`;
   const src = eventsMeta ? `<h2 class="sec">Where this comes from</h2>
     <p class="fine">${eventsMeta.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a> (${s.ok ? s.n : 'not reachable'}${s.liveAt ? ', live at ' + esc(clock(new Date(s.liveAt))) : ''})`).join(', ')}.
     Calendars marked live were read by your phone just now; the others were last read ${esc(new Date(eventsMeta.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.
     Always check the organizer's page before you go. <span class="ev" data-act="refresh" style="text-decoration:underline;cursor:pointer">Refresh now</span></p>` : '';
-  const more = guide && guide.calendars ? `<h2 class="sec">More calendars <span>open on their own sites</span></h2><ul class="rows">${guide.calendars.map(linkRow).join('')}</ul>` : '';
-  return `<button class="primary slim" data-act="meetup">Post a meetup</button>
+  const cals = (guide || countyGuide()).calendars || [];
+  const more = cals.length ? `<h2 class="sec">More calendars <span>open on their own sites</span></h2><ul class="rows">${cals.map(linkRow).join('')}</ul>` : '';
+  return `<button class="primary slim" data-act="meetup">Make a plan</button>
     <input class="field" style="margin-top:10px" type="search" id="eq" placeholder="Search what's happening" value="${esc(eq)}" autocomplete="off">
     <div class="pills">${pills}</div><div class="pills">${cats}</div>
     <h2 class="sec">${esc(plural(list.length, 'thing'))} <span>${esc({ today: 'rest of today', tomorrow: 'tomorrow', weekend: 'this weekend', week: 'next 7 days', all: 'next two months' }[range])}</span></h2>
@@ -476,10 +468,12 @@ function viewGuide() {
     <p>${esc(wx ? `${wx.temp}°F and ${wx.text}${wx.rough ? '. Rough out; plan for indoors.' : '.'}` : 'Weather unavailable right now.')}</p>
     ${quick ? `<p style="margin-top:12px">Nearest to you:</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
   const next = today.length ? `<h2 class="sec">Next up today <span data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
-  const secs = guide ? guide.sections.map((s) => `<h2 class="sec">${esc(s.t)}</h2><ul class="rows">${s.items.map(linkRow).join('')}</ul>`).join('')
-    : `<p class="empty">${loadState === 'loading' ? 'Loading…' : 'There is no county guide for this area yet. The map and the nearest-place buttons work everywhere.'}</p>`;
-  const foot = guide ? `<p class="fine" style="margin-top:18px">Links go to the official pages of ${esc(guide.name)} and the organizations named. Daylight is not affiliated with them.</p>` : '';
-  return `<h2 class="sec">Right now</h2>${nowCard}${next}${secs}${foot}`;
+  const g = guide || countyGuide();
+  const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
+  const hand = handoffs();
+  const more = hand.length ? `<h2 class="sec lead">Hand it off</h2><p class="fine" style="margin:-4px 2px 2px">Each of these opens another service with ${esc(cityName())} filled in. Daylight has no ties to them and passes nothing else along.</p>${hand.map(block).join('')}` : '';
+  const foot = `<p class="fine" style="margin-top:18px">${g.auto ? `${esc(g.name)} has not set up its own guide here yet, so this one is built from national services.` : `Links go to the official pages of ${esc(g.name)} and the organizations named.`} Daylight is not affiliated with any of them.</p>`;
+  return `<h2 class="sec">Right now</h2>${nowCard}${next}${g.sections.map(block).join('')}${more}${foot}`;
 }
 function viewMine() {
   const upcoming = allEvents().filter((e) => planFor(e.id) && e.E > now());
@@ -495,13 +489,18 @@ function viewMine() {
     return all.length ? `<div class="stat" style="--k:${color}"><b>${esc(title)}</b><span>${n} of ${all.length}</span><div class="bar"><i style="width:${Math.max(n ? 2 : 0, n / all.length * 100).toFixed(1)}%"></i></div></div>` : '';
   }).join('');
   return `<h2 class="sec">My plans <span>${upcoming.length || ''}</span></h2>${plans}
-    <button class="ghost" data-act="meetup">Post a meetup</button>
+    <button class="ghost" data-act="meetup">Make a plan</button>
     <h2 class="sec">My circles</h2>${circles}
     <button class="ghost" data-act="circle" data-id="">New circle</button>
     <h2 class="sec">Saved places <span>${saved.length || ''}</span></h2>
     ${saved.length ? `<ul class="rows">${saved.map(placeRow).join('')}</ul>` : '<p class="empty">Tap any place on the map and save it.</p>'}
     <h2 class="sec">Where I've been <span>${plural(places.filter((p) => me.been[p.id]).length, 'place')}</span></h2>
     ${been || '<p class="empty">Places you stand at while Daylight is open get stamped here.</p>'}
+    <h2 class="sec">My shortcuts</h2>
+    ${(me.links || []).length ? `<ul class="rows">${me.links.map((l) => `<li><div class="row" style="--c:var(--line)">
+      <a class="main" href="${esc(l.u)}" target="_blank" rel="noopener" style="text-decoration:none"><b>${esc(l.t)}</b><small>${esc(l.u.replace(/^https?:\/\/(www\.)?/, ''))}</small></a>
+      <button class="near" data-act="drop-link" data-id="${esc(l.id)}" aria-label="Remove ${esc(l.t)}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">Keep the things you open most one tap away: a bank, a gym, a game account, a rewards card.</p>'}
+    <button class="ghost" data-act="add-link">Add a shortcut</button>
     <h2 class="sec">More</h2>
     <ul class="rows"><li><a class="row" style="--c:var(--sun)" href="game/"><span class="main"><b>The daily five</b><small style="white-space:normal">The original Daylight game: five small missions a day.</small></span><span class="go">›</span></a></li></ul>
     <button class="ghost" data-act="settings">Settings and privacy</button>`;
@@ -514,7 +513,7 @@ function render() {
   const onMap = !ob && tab === 'map';
   $('#mapwrap').hidden = !onMap;
   $('#view').hidden = onMap;
-  if (ob) { $('#view').innerHTML = viewWelcome(); return; }
+  if (ob) { if (!$('#pq')) { $('#view').innerHTML = viewWelcome(); loadCounties().catch(() => {}); } return; }
   if (onMap) return showMap();
   const keep = $('#view').dataset.tab === tab ? $('#view').scrollTop : 0;
   $('#view').innerHTML = tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine();
@@ -522,9 +521,283 @@ function render() {
   $('#view').scrollTop = keep;
 }
 
+// ------------------------------------------------------------------ anywhere in America
+// One small list of every county ships with the app. Everything else about a county is asked for when you are there,
+// and only the latest answer is kept, so Daylight stays a few hundred kilobytes on the phone.
+const K_RIVER = 'daylight.river';
+let countyIndex = null, countyJob = null, locHits = [], locFor = '', locTimer = null;
+function loadCounties() {
+  if (countyIndex) return Promise.resolve(countyIndex);
+  if (!countyJob) countyJob = fetchJSON('data/us-counties.json', {}, 20000).then((j) => { countyIndex = j; return j; }).finally(() => { countyJob = null; });
+  return countyJob;
+}
+function countyObj(r) {
+  const st = countyIndex.states[r[0].slice(0, 2)] || ['', ''];
+  return { fips: r[0], name: r[1], st: st[0], state: st[1], lat: r[2], lon: r[3], pop: r[4] };
+}
+const countyByFips = (f) => { const r = countyIndex && countyIndex.counties.find((x) => x[0] === f); return r ? countyObj(r) : null; };
+function findCounties(q, limit = 5) {              // "loudoun", "orange ca", "cook county illinois"
+  const words = normName(q).split(' ').filter(Boolean);
+  if (!words.length || !countyIndex) return [];
+  const out = [];
+  for (const r of countyIndex.counties) {
+    if (!r[5]) { const st = countyIndex.states[r[0].slice(0, 2)] || ['', '']; r[5] = normName(`${r[1]} ${st[0]} ${st[1]}`); }
+    if (words.every((w) => r[5].includes(w))) out.push(r);
+  }
+  out.sort((a, b) => (b[5].startsWith(words[0]) - a[5].startsWith(words[0])) || b[4] - a[4]);
+  return out.slice(0, limit).map(countyObj);
+}
+async function findTowns(q) {                      // cities, towns and ZIP codes
+  const j = await fetchJSON('https://geocoding-api.open-meteo.com/v1/search?' + new URLSearchParams({ name: q.trim(), count: 6, language: 'en', countryCode: 'US' }), {}, 8000);
+  const zip = /^\d{5}$/.test(q.trim()), seen = new Set();
+  return (j.results || []).filter((x) => (zip || /^PPL/.test(x.feature_code || 'PPL')) && !seen.has(`${x.name}|${x.admin1}|${x.admin2}`) && seen.add(`${x.name}|${x.admin1}|${x.admin2}`))
+    .map((x) => ({ town: true, name: x.name, admin: x.admin1 || '', countyName: x.admin2 || '', lat: x.latitude, lon: x.longitude, pop: x.population || 0 }));
+}
+function nearestCounty(o) {
+  let best = null, d = 200;
+  for (const r of countyIndex.counties) { const k = km(o.lat, o.lon, r[2], r[3]); if (k < d) { d = k; best = r; } }
+  return best ? countyObj(best) : null;
+}
+const placeKey = (o) => `${o.lat.toFixed(2)},${o.lon.toFixed(2)}`;
+async function resolveCounty() {                   // which county is this place in? Asked of the Weather Service, once per place
+  const o = origin(), key = placeKey(o);
+  if (me.county && me.county.key === key) return me.county;
+  let c = null;
+  try {
+    await loadCounties();
+    const pt = await fetchJSON(`https://api.weather.gov/points/${o.lat.toFixed(4)},${o.lon.toFixed(4)}`, {}, 9000);
+    const m = /([A-Z]{2})C(\d{3})$/.exec(pt.properties.county || '');
+    const sf = m && Object.keys(countyIndex.states).find((k) => countyIndex.states[k][0] === m[1]);
+    c = sf ? countyByFips(sf + m[2]) : null;
+  } catch { /* outside the United States, or offline */ }
+  if (!c && countyIndex) c = nearestCounty(o);
+  me.county = c ? { ...c, key } : null;
+  save();
+  if (c) countyFacts();
+  return me.county;
+}
+async function countyFacts() {                     // official website, county seat and encyclopedia page, from Wikidata
+  const c = me.county;
+  if (!c || c.facts) return;
+  const q = `SELECT ?site ?seatLabel ?sc ?wp WHERE { ?c wdt:P882 "${c.fips}". OPTIONAL { ?c wdt:P856 ?site } OPTIONAL { ?c wdt:P36 ?seat. OPTIONAL { ?seat wdt:P625 ?sc } }
+    OPTIONAL { ?wp schema:about ?c; schema:isPartOf <https://en.wikipedia.org/> } SERVICE wikibase:label { bd:serviceParam wikibase:language "en" } } LIMIT 1`;
+  try {
+    const j = await fetchJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), {}, 10000);
+    const b = j.results.bindings[0] || {};
+    if (me.county !== c) return;
+    c.facts = 1;
+    if (b.site && /^https?:\/\//.test(b.site.value)) c.site = b.site.value.replace(/^http:/, 'https:');
+    if (b.seatLabel) c.seat = b.seatLabel.value;
+    const pt = b.sc && /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.sc.value);
+    if (pt) c.seatAt = [+(+pt[2]).toFixed(4), +(+pt[1]).toFixed(4)];
+    if (b.wp) c.wiki = b.wp.value;
+    save();
+    if (tab === 'guide' && $('#sheet').hidden) render();
+  } catch { /* fine without */ }
+}
+const hereName = () => (pack ? pack.name : me.county ? me.county.name : me.town ? me.town.name : 'your area');
+function cityName() {                              // a town name other services will recognize
+  const c = me.county, t = me.town ? me.town.name : '';
+  if (t && (!c || t !== c.name) && !/ (County|Parish|Borough|Municipio|Census Area)$/.test(t)) return t;
+  return c ? c.seat || c.name.replace(/ (County|Parish|city)$/, '') : t;
+}
+async function goToPlace(p) {                      // p: {name, admin, lat, lon, county?}; a place you picked, so it wins over GPS
+  me.town = { name: p.name, admin: p.admin || '', lat: p.lat, lon: p.lon };
+  me.county = p.county ? { ...p.county, key: placeKey(p) } : null;
+  me.away = !p.here; browse = null;
+  save();
+  closeSheet(); resetSearch(); filter = 'near'; mapFresh = true; centered = true;
+  if (p.seat && me.county) {                       // a county was picked: open on its county seat
+    toast(`Opening ${p.name}…`);
+    await Promise.race([countyFacts(), new Promise((r) => setTimeout(r, 6000))]);
+    const at = me.county && me.county.seatAt;
+    if (at) { me.town.lat = at[0]; me.town.lon = at[1]; me.county.key = placeKey(me.town); save(); }
+  }
+  paper = paper && paper.key === paperKey() ? paper : null;
+  if (!['map', 'paper', 'guide'].includes(tab)) tab = 'map';
+  render();
+  wx = await getWeather();
+  await loadData(true);
+}
+function searchLocs(q, done) {                     // counties at once from the bundled list; towns and ZIPs a moment later
+  clearTimeout(locTimer);
+  const text = q.trim();
+  locFor = text;
+  if (text.length < 2) { locHits = []; return done(); }
+  loadCounties().then(() => { if (locFor !== text) return; locHits = findCounties(text).concat(locHits.filter((h) => h.town)); done(); }).catch(() => {});
+  if (text.length < 3) return;
+  locTimer = setTimeout(() => findTowns(text).then((towns) => { if (locFor !== text) return; locHits = locHits.filter((h) => !h.town).concat(towns); done(); }).catch(() => {}), 350);
+}
+const locLabel = (h) => (h.town ? `${h.name}${h.admin ? ', ' + h.admin : ''}` : `${h.name}, ${h.state}`);
+const locSub = (h) => (h.town ? ['City or ZIP', h.countyName, h.pop ? `${h.pop.toLocaleString()} people` : ''] : ['County', h.pop ? `${h.pop.toLocaleString()} people` : '']).filter(Boolean).join(' · ');
+function pickLoc(i) {
+  const h = locHits[i];
+  if (!h) return;
+  if (!h.town) return goToPlace({ name: h.name, admin: h.state, lat: h.lat, lon: h.lon, county: h, seat: true });
+  const c = countyIndex && h.countyName ? findCounties(`${h.countyName} ${h.admin}`, 1)[0] : null;
+  goToPlace({ name: h.name, admin: h.admin, lat: h.lat, lon: h.lon, county: c && normName(c.name).startsWith(normName(h.countyName)) ? c : null });
+}
+function placePicker() {
+  locHits = []; locFor = '';
+  loadCounties().catch(() => {});
+  openSheet(`<h3>Where to?</h3>
+    <p class="fine">Any county, city or ZIP code in the United States.</p>
+    <form data-form="where"><label class="lab" for="pq">Place</label>
+      <input class="field" id="pq" type="search" placeholder="Loudoun County, Austin, 60614…" autocomplete="off" enterkeyhint="search"></form>
+    <div class="sugg" id="pres" aria-live="polite"></div>
+    <button class="ghost" data-act="ob-locate">Use my location</button>
+    <div class="fine" id="ob-err" style="min-height:1.4em;margin-top:6px"></div>`);
+  setTimeout(() => { const el = $('#pq'); if (el) el.focus(); }, 60);
+}
+function showLocHits() {
+  const el = $('#pres');
+  if (el) el.innerHTML = locHits.map((h, i) => `<button type="button" data-act="pick-loc" data-i="${i}"><b>${esc(locLabel(h))}</b> <small>${esc(locSub(h))}</small></button>`).join('')
+    || (locFor.length >= 3 ? '<p class="fine">Nothing by that name yet. Try the county name, or a ZIP code.</p>' : '');
+}
+
+// what a county gets with no pack at all: built from its name, its state and public national services
+function countyGuide() {
+  const c = me.county, o = origin(), st = c ? c.st.toLowerCase() : '', city = cityName();
+  const glance = c ? [c.site && { t: 'Official county website', d: c.site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), u: c.site },
+    { t: `About ${c.name}`, d: [c.seat ? `County seat: ${c.seat}.` : '', c.pop ? `About ${c.pop.toLocaleString()} people.` : ''].filter(Boolean).join(' '),
+      u: c.wiki || `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(`${c.name}, ${c.state}`)}` }].filter(Boolean) : [];
+  return { auto: true, name: hereName(), sections: [
+    glance.length ? { t: `${c.name} at a glance`, items: glance } : null,
+    { t: 'Get things done', items: [
+      { t: 'Find your local governments', d: 'City, county and state offices for your address.', u: 'https://www.usa.gov/local-governments', near: 'townhall' },
+      { t: 'Driver’s license and registration', d: 'Your state’s motor vehicle office.', u: 'https://www.usa.gov/state-motor-vehicle-services' },
+      { t: 'Register to vote', d: 'Check or update your registration.', u: 'https://vote.gov/' },
+      { t: 'Benefits and help', d: 'Food, housing, health and money programs.', u: 'https://www.usa.gov/benefits' },
+      { t: 'Help near you: 211', d: 'Local help with food, rent and bills.', u: 'https://211.org/' },
+      { t: 'Library', d: 'Find the nearest branch on the map.', u: `https://www.google.com/search?q=${encodeURIComponent(`${hereName()} public library`)}`, near: 'library' }] },
+    { t: 'Safety', items: [
+      { t: 'Emergency: call 911', u: 'tel:911' },
+      { t: 'Crisis line: call or text 988', u: 'tel:988' },
+      { t: 'Forecast and warnings', d: 'The National Weather Service page for this spot.', u: `https://forecast.weather.gov/MapClick.php?lat=${o.lat.toFixed(3)}&lon=${o.lon.toFixed(3)}` },
+      { t: 'Get ready for emergencies', d: 'Ready.gov checklists.', u: 'https://www.ready.gov/' }] },
+  ].filter(Boolean), calendars: city && st ? [
+    { t: `Eventbrite: ${city}`, d: 'Ticketed and free public events.', u: `https://www.eventbrite.com/d/${st}--${encodeURIComponent(city.toLowerCase().replace(/[^a-z0-9]+/g, '-'))}/events/` },
+    { t: `Meetup groups near ${city}`, d: 'Clubs and circles that meet regularly.', u: `https://www.meetup.com/find/?location=us--${st}--${encodeURIComponent(city)}&source=EVENTS` }] : [] };
+}
+function handoffs() {                              // the same town, handed to the apps that do each job
+  const c = me.county || {}, city = cityName(), state = c.state || (me.town && me.town.admin) || '';
+  if (!city) return [];
+  const short = encodeURIComponent(`${city}${c.st ? ', ' + c.st : ''}`), long = encodeURIComponent(`${city}${state ? ', ' + state : ''}`);
+  return [
+    { t: 'Eat and drink', items: [
+      { t: 'Find a place to eat', d: 'Reviews and menus on Yelp.', u: `https://www.yelp.com/search?find_desc=Restaurants&find_loc=${short}`, near: 'restaurant' },
+      { t: 'Reserve a table', d: 'OpenTable.', u: `https://www.opentable.com/s?term=${short}` },
+      { t: 'Order delivery', d: 'DoorDash.', u: 'https://www.doordash.com/' },
+      { t: 'Order delivery', d: 'Uber Eats.', u: 'https://www.ubereats.com/' }] },
+    { t: 'Stay and drive', items: [
+      { t: 'Hotels', d: 'Booking.com.', u: `https://www.booking.com/searchresults.html?ss=${long}`, near: 'hotel' },
+      { t: 'Homes to rent', d: 'Airbnb.', u: `https://www.airbnb.com/s/${encodeURIComponent(city)}--${c.st || ''}/homes` },
+      { t: 'Rent a car', d: 'Kayak.', u: `https://www.kayak.com/cars/${encodeURIComponent(city)},${c.st || ''}`, near: 'carrental' },
+      { t: 'Roads, closures and traffic cameras', d: 'Your state’s 511, from the Federal Highway Administration’s list.', u: 'https://www.fhwa.dot.gov/trafficinfo/', near: 'fuel' }] },
+    { t: 'Work', items: [
+      { t: 'Jobs nearby', d: 'Indeed.', u: `https://www.indeed.com/jobs?l=${short}` },
+      { t: 'Jobs nearby', d: 'LinkedIn.', u: `https://www.linkedin.com/jobs/search/?location=${long}` },
+      { t: 'Local government jobs', d: 'GovernmentJobs.com.', u: `https://www.governmentjobs.com/jobs?location=${short}` },
+      { t: 'Federal jobs', d: 'USAJOBS.', u: `https://www.usajobs.gov/Search/Results?l=${long}` }] },
+    { t: 'Buy and sell', items: [
+      { t: 'Facebook Marketplace', u: 'https://www.facebook.com/marketplace/' },
+      { t: 'Craigslist', u: 'https://www.craigslist.org/' },
+      { t: 'OfferUp', u: 'https://offerup.com/' },
+      { t: 'Nextdoor: for sale and free', u: 'https://nextdoor.com/for_sale_and_free/' }] },
+    { t: 'News', items: [
+      { t: `Headlines about ${hereName()}`, d: 'Google News.', u: `https://news.google.com/search?q=${encodeURIComponent(`"${hereName()}" ${state}`)}&hl=en-US&gl=US&ceid=US:en` }] },
+  ];
+}
+
+// "what should we do?": each idea is a set of place kinds plus a test for events
+const KIDS = /bab(y|ies)|child|kid|famil|teen|preschool|toddler|storytime/i;
+const evening = (e) => !e.ad && e.S.getHours() >= 17;
+const IDEAS = [
+  ['tonight', 'Tonight', '#e09600', ['restaurant', 'bar', 'cinema', 'theatre', 'arts', 'icecream', 'bowling'], (e) => inRange(e, [now(), addDays(startOfDay(now()), 1)])],
+  ['date', 'Date night', '#d6457a', ['restaurant', 'cafe', 'bar', 'icecream', 'cinema', 'theatre', 'arts', 'museum', 'gallery', 'garden', 'viewpoint', 'bowling', 'icerink', 'books'],
+    (e) => evening(e) && !KIDS.test(`${e.t} ${e.who || ''} ${e.g || ''}`)],
+  ['kids', 'With kids', '#2f9e5b', ['playground', 'library', 'park', 'pool', 'icerink', 'museum', 'icecream', 'nature'], (e) => KIDS.test(`${e.t} ${e.who || ''} ${e.g || ''}`)],
+  ['free', 'Free', '#12909c', ['park', 'nature', 'garden', 'playground', 'library', 'artwork', 'memorial', 'historic', 'viewpoint', 'dogpark', 'outgym', 'track'], (e) => e.c === 'library'],
+  ['rainy', 'Rainy day', '#3b7dd8', ['library', 'museum', 'gallery', 'cinema', 'theatre', 'arts', 'bowling', 'icerink', 'sportscentre', 'fitness', 'pool', 'books', 'cafe', 'community'],
+    (e) => e.c === 'library'],
+  ['outside', 'Outside', '#2f9e5b', ['park', 'nature', 'garden', 'viewpoint', 'dogpark', 'pitch', 'track', 'golf', 'cgarden', 'playground'], null],
+];
+const ideaOf = (k) => IDEAS.find((i) => i[0] === k);
+function ideaOrder() {                             // lead with what suits the hour and the weather
+  const h = now().getHours(), first = wx && wx.rough ? 'rainy' : h >= 15 ? 'tonight' : 'outside';
+  return IDEAS.slice().sort((a, b) => (b[0] === first) - (a[0] === first));
+}
+
+// one-tap links to the things you already use; Daylight only stores the label and the address you type
+function linkSheet() {
+  openSheet(`<h3>Add a shortcut</h3>
+    <p class="fine">Anything you open often: your bank, your gym, a game account, a rewards card, an assistant. Daylight keeps the link on this phone and just opens it.</p>
+    <form data-form="link"><label class="lab" for="lt">Name</label><input class="field" id="lt" name="t" required maxlength="30" placeholder="Gym schedule">
+      <label class="lab" for="lu">Web address</label><input class="field" id="lu" name="u" required inputmode="url" autocapitalize="off" autocomplete="off" placeholder="example.com/schedule">
+      <button class="primary">Add</button></form>`);
+}
+
+// two national feeds any county's paper can carry
+const titleCase = (s) => String(s).toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(At|Near|Of|And|The|Nr|Ab|Bl)\b/g, (m) => m.toLowerCase())
+  .replace(/, ([A-Za-z]{2})\.?$/, (m, st) => ', ' + st.toUpperCase()).replace(/^./, (m) => m.toUpperCase());
+async function femaRecent(fips) {                  // federal disaster declarations covering this county in the past year
+  const since = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  const filter = `fipsStateCode eq '${fips.slice(0, 2)}' and fipsCountyCode eq '${fips.slice(2)}' and declarationDate ge '${since}'`;
+  const j = await fetchJSON(`https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries?$filter=${encodeURIComponent(filter)}&$orderby=${encodeURIComponent('declarationDate desc')}&$top=20&$select=disasterNumber,declarationTitle,declarationDate,incidentType`, {}, 9000);
+  const seen = new Set();
+  return (j.DisasterDeclarationsSummaries || []).filter((d) => !seen.has(d.disasterNumber) && seen.add(d.disasterNumber)).slice(0, 4)
+    .map((d) => ({ type: d.incidentType || 'Disaster', title: titleCase(d.declarationTitle || ''), at: Date.parse(d.declarationDate) }));
+}
+async function quakesNear(c) {                     // felt-size earthquakes within about 75 miles, past week
+  const q = new URLSearchParams({ format: 'geojson', starttime: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), latitude: c.lat.toFixed(2), longitude: c.lon.toFixed(2),
+    maxradiuskm: 120, minmagnitude: 2.5, orderby: 'time', limit: 3 });
+  const j = await fetchJSON('https://earthquake.usgs.gov/fdsnws/event/1/query?' + q, {}, 9000);
+  return (j.features || []).map((f) => ({ mag: f.properties.mag, place: String(f.properties.place || '').replace(/^\d+ km [A-Z]+ of /, ''), at: f.properties.time }));
+}
+function showStorage() {                           // how much room Daylight takes, in plain numbers
+  const el = $('#storage');
+  if (!el) return;
+  const mine = Math.max(1, Math.round(JSON.stringify(me).length / 1024));
+  const say = (bytes) => { el.textContent = `${bytes ? `Daylight is using about ${(bytes / 1048576).toFixed(1)} MB on this phone: the app itself, the last area of the map and the last edition of the paper. ` : ''}Your own things (plans, circles, notes, saved places) take ${mine} KB. Nothing piles up: each new area or edition replaces the one before.`; };
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((e) => say(e.usage || 0)).catch(() => say(0)); else say(0);
+}
+const QS = new URLSearchParams(location.search);
+let linkCounty = null;
+async function openShared() {                      // #p= points at one place: show it on the map
+  const m = /^#p=(.+)$/.exec(location.hash);
+  if (!m || !me.town) return;
+  let d = null;
+  try { d = JSON.parse(unb64(m[1])); } catch { return; }
+  if (!d || typeof d.lat !== 'number' || typeof d.lon !== 'number') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  await loadData();
+  const near = places.filter((p) => Math.abs(p.lat - d.lat) < 0.003 && Math.abs(p.lon - d.lon) < 0.004);
+  const hit = near.find((p) => p.name === d.n && p.kind === d.k) || near.find((p) => p.name === d.n);
+  focus = hit || { lat: d.lat, lon: d.lon };
+  if (hit) filter = hit.g.id;
+  tab = 'map'; render();
+  if (hit) placeSheet(hit.id); else toast(`${String(d.n || 'That place').slice(0, 40)} is around here`);
+}
+async function readLink() {                        // ?c=<county code> opens straight into that county
+  const want = QS.get('c');
+  if (want && /^\d{5}$/.test(want) && (!me.county || me.county.fips !== want)) {
+    await loadCounties().catch(() => {});
+    const c = countyByFips(want);
+    if (c && !me.town) await goToPlace({ name: c.name, admin: c.state, lat: c.lat, lon: c.lon, county: c, seat: true });
+    else if (c) {
+      linkCounty = c;
+      return openSheet(`<h3>${esc(c.name)}, ${esc(c.state)}</h3>
+        <p>This link is for ${esc(c.name)}. You're set to ${esc(hereName())}.</p>
+        <button class="primary" data-act="switch-county">Go to ${esc(c.name)}</button>
+        <button class="ghost" data-act="close-sheet">Stay in ${esc(hereName())}</button>`);
+    }
+  }
+  return openShared();
+}
+
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 7;
+const APP_V = 8;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -613,7 +886,7 @@ function showBikes(p) {
 }
 const paperUnread = () => !!paper && paper.key === paperKey() && (paper.posts.some((x) => x.at > (me.paperRead || 0)) || !!(paper.nws && paper.nws.alerts.length));
 function markTabs() {
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const pt = $('#tabs [data-tab="paper"]');
   if (pt) pt.classList.toggle('dot', tab !== 'paper' && paperUnread());
 }
@@ -634,8 +907,9 @@ function firstSentences(text, max = 210) {       // the opening of an excerpt, e
   const cut = t.slice(0, max);
   return (t.length > max ? cut.slice(0, cut.lastIndexOf(' ')) : t) + '…';
 }
+const paperConf = () => paperCfg || (me.county ? { auto: true, title: 'THE DAYLIGHT', edition: `${me.county.name.toUpperCase()}, ${me.county.st} EDITION`, news: [], river: { county: me.county.fips } } : { auto: true, news: [] });
 const paperSpot = () => (pack ? { lat: pack.center[0], lon: pack.center[1] } : { lat: +origin().lat.toFixed(2), lon: +origin().lon.toFixed(2) });
-const paperKey = () => `${pack ? pack.id : liveKey(paperSpot())}|${dayKey()}|${me.verse === false ? 0 : 1}`;
+const paperKey = () => `${pack ? pack.id : me.county ? me.county.fips : liveKey(paperSpot())}|${dayKey()}|${me.verse === false ? 0 : 1}`;
 
 async function wpPosts(src) {      // a WordPress site's own public post list
   const rows = await fetchJSON(`${src.rest}/wp-json/wp/v2/posts?per_page=${(src.n || 4) * 2}&_fields=title,link,date_gmt,excerpt${src.query ? '&' + src.query : ''}&via=${encodeURIComponent(location.host)}`, {}, 8000);   // "via" keeps a shared cache from handing us an answer addressed to another site
@@ -663,8 +937,24 @@ async function airNow(c) {
   return Math.round((await fetchJSON('https://air-quality-api.open-meteo.com/v1/air-quality?' + q, {}, 9000)).current.us_aqi);
 }
 async function riverNow(r) {       // U.S. Geological Survey stream gauge: height and flow
-  const j = await fetchJSON(`https://waterservices.usgs.gov/nwis/iv/?format=json&sites=${encodeURIComponent(r.site)}&parameterCd=00065,00060`, {}, 9000);
-  const out = { name: r.name };
+  let site = r.site, name = r.name;
+  if (!site && r.county) {                         // no gauge named: use the county's biggest river, and remember which
+    const saved = readJSON(K_RIVER);
+    if (saved && saved.fips === r.county) { site = saved.site; name = saved.name; }
+    else {
+      const all = await fetchJSON(`https://waterservices.usgs.gov/nwis/iv/?format=json&countyCd=${encodeURIComponent(r.county)}&parameterCd=00060&siteStatus=active`, {}, 12000);
+      let best = null;
+      for (const ts of all.value.timeSeries) {
+        const v = ts.values[0].value.slice(-1)[0], q = v ? +v.value : -1;
+        if (q > (best ? best.q : 0)) best = { q, site: ts.sourceInfo.siteCode[0].value, name: titleCase(ts.sourceInfo.siteName) };
+      }
+      writeJSON(K_RIVER, { fips: r.county, site: best ? best.site : '', name: best ? best.name : '' });
+      site = best && best.site; name = best && best.name;
+    }
+    if (!site) return null;
+  }
+  const j = await fetchJSON(`https://waterservices.usgs.gov/nwis/iv/?format=json&sites=${encodeURIComponent(site)}&parameterCd=00065,00060`, {}, 9000);
+  const out = { name };
   for (const ts of j.value.timeSeries) {
     const v = ts.values[0].value.slice(-1)[0], code = ts.variable.variableCode[0].value;
     if (!v) continue;
@@ -688,13 +978,14 @@ async function verseOfDay() {      // Proverbs: the chapter is the day of the mo
 function printPaper(force) {       // gather everything at once; a source that fails just leaves its space out
   if (paperJob) return paperJob;
   if (!force && paper && paper.key === paperKey() && Date.now() - paper.at < 30 * 60000) return Promise.resolve();
-  const cfg = paperCfg || { news: [] }, c = paperSpot(), safe = (p) => p.catch(() => null);
+  const cfg = paperConf(), c = paperSpot(), safe = (p) => p.catch(() => null);
   paperJob = Promise.all([Promise.all(cfg.news.map((s) => safe(wpPosts(s)))), safe(nwsReport(c)), safe(dayNumbers(c)), safe(airNow(c)),
-    cfg.river ? safe(riverNow(cfg.river)) : null, cfg.tide ? safe(tidesToday(cfg.tide)) : null, me.verse === false ? null : safe(verseOfDay())])
-    .then(([posts, nws, nums, aqi, river, tide, verse]) => {
+    cfg.river ? safe(riverNow(cfg.river)) : null, cfg.tide ? safe(tidesToday(cfg.tide)) : null, me.verse === false ? null : safe(verseOfDay()),
+    me.county ? safe(femaRecent(me.county.fips)) : null, safe(quakesNear(c))])
+    .then(([posts, nws, nums, aqi, river, tide, verse, fema, quakes]) => {
       const got = posts.filter(Boolean).flat();
       if (!got.length && !nws && !nums && paper && paper.key === paperKey()) return;      // offline: keep the edition you have
-      paper = { key: paperKey(), at: Date.now(), posts: got, missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse };
+      paper = { key: paperKey(), at: Date.now(), posts: got, missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse, fema, quakes };
       writeJSON(K_PAPER, paper);
     }).finally(() => { paperJob = null; if (tab === 'paper' && $('#sheet').hidden) render(); else { markTabs(); renderSky(); } });
   return paperJob;
@@ -711,7 +1002,7 @@ function stamp(ms) {               // "3:30 PM", "3:30 PM Sat", or "Nov 19"
   return days < 6 ? `${clock(d)} ${d.toLocaleDateString([], { weekday: 'short' })}` : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 function viewPaper() {
-  const t = now(), cfg = paperCfg || {};
+  const t = now(), cfg = paperConf();
   const fresh = paper && paper.key === paperKey();
   if (!fresh || Date.now() - paper.at > 30 * 60000) printPaper();
   const dayName = t.toLocaleDateString([], { weekday: 'long' }).toUpperCase();
@@ -723,7 +1014,7 @@ function viewPaper() {
   const isNew = (x) => newSince > 0 && x.at > newSince;
   const item = (x, lead) => `<a class="item${lead ? ' lead' : ''}" href="${esc(x.u)}" target="_blank" rel="noopener">${isNew(x) ? '<span class="new">new</span> ' : ''}<b>${lead ? '' : `${++n}. `}${esc(/[.!?]$/.test(x.t) ? x.t : x.t + '.')}</b> ${esc(x.x)} <span class="src">${esc(x.src)} · ${esc(stamp(x.at))}</span></a>`;
   const newN = p.posts.filter(isNew).length;
-  const status = `<p class="since">${newN ? `<b>${newN} new</b> since you last read, ${esc(stamp(newSince))} · ` : newSince ? 'Nothing new since you last read · ' : ''}<span class="ev" data-act="paper-refresh">fetch the latest</span></p>`;
+  const status = `<p class="since">${newN ? `<b>${newN} new</b> since you last read, ${esc(stamp(newSince))} · ` : newSince ? 'Nothing new since you last read · ' : ''}<span class="ev" data-act="paper-refresh">fetch the latest</span> · <span class="ev" data-act="share-paper">share this edition</span></p>`;
   const by = (role) => p.posts.filter((x) => x.role === role).sort((a, b) => b.at - a.at);
 
   // weather: alerts first and in bold, then the forecast in the Weather Service's own words
@@ -768,10 +1059,14 @@ function viewPaper() {
   }
   if (p.river) nums += `<h3>${esc(p.river.name.toUpperCase())} · ${esc(stamp(p.river.at))}</h3>` + (p.river.ft != null ? row('Gauge height', `${p.river.ft.toFixed(2)} ft`) : '') + (p.river.cfs != null ? row('Flow', `${Math.round(p.river.cfs).toLocaleString()} cfs`) : '');
   if (p.tide && p.tide.list.length) nums += `<h3>TIDES · ${esc(p.tide.name.toUpperCase())}</h3>` + p.tide.list.map((x) => row(`${x.hi ? 'High' : 'Low'} ${clock(parseLocal(x.at))}`, `${(Math.abs(x.ft) < 0.05 ? 0 : x.ft).toFixed(1)} ft`)).join('');
+  if (p.quakes && p.quakes.length) nums += '<h3>EARTHQUAKES · PAST WEEK</h3>' + p.quakes.map((q) => row(`M ${(+q.mag).toFixed(1)} ${q.place}`.slice(0, 30), stamp(q.at))).join('');
   const numsBox = nums ? `<div class="nums">${nums}</div><p class="src">${esc(['Open-Meteo', p.river ? 'U.S. Geological Survey' : '', p.tide ? 'NOAA' : ''].filter(Boolean).join(', '))}. Sun and moon are computed on your phone.</p>` : '';
 
   const list = (role) => by(role).map((x) => item(x)).join('');
-  const none = !p.posts.length ? `<p>${cfg.news && cfg.news.length ? 'The newsrooms could not be reached just now. The rest of the page is current.' : 'No local newsroom is lined up for this area yet, so this edition carries the weather, the numbers and your own plans.'}</p>` : '';
+  const headlines = `https://news.google.com/search?q=${encodeURIComponent(`"${hereName()}" ${me.county ? me.county.state : ''}`)}&hl=en-US&gl=US&ceid=US:en`;
+  const none = !p.posts.length ? `<p>${cfg.news && cfg.news.length ? 'The newsrooms could not be reached just now. The rest of the page is current.' : `No newsroom is connected for ${esc(hereName())} yet, so this edition carries the weather, the numbers and your own plans.`}
+    <a class="ev" href="${esc(headlines)}" target="_blank" rel="noopener">Search today's headlines</a>${me.county && me.county.site ? ` · <a class="ev" href="${esc(me.county.site)}" target="_blank" rel="noopener">official county site</a>` : ''}</p>` : '';
+  const fema = p.fema && p.fema.length ? sec('DISASTER DECLARATIONS · PAST YEAR', p.fema.map((d) => `<p><b>${esc(d.type)}.</b> ${esc(d.title)}, declared ${esc(new Date(d.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}. <span class="src">FEMA</span></p>`).join('')) : '';
   const verse = p.verse ? sec(`VERSE · ${p.verse.ref.toUpperCase()}`, `<p class="verse">“${esc(p.verse.text)}”</p><p class="src">World English Bible</p>`) : '';
   return `<article class="paper">${mast}${status}
     ${sec(`LOCAL WEATHER · ${dayName}`, weather)}
@@ -780,6 +1075,7 @@ function viewPaper() {
     ${agenda(`TODAY · ${dayName}`, rangeOf('today'))}
     ${agenda(`TOMORROW · ${tomorrow.toLocaleDateString([], { weekday: 'long' }).toUpperCase()}`, rangeOf('tomorrow'))}
     ${sec('THE NUMBERS', numsBox)}
+    ${fema}
     ${sec('SCHOOLS', list('schools'))}
     ${sec('LIBRARY', list('library'))}
     ${sec('AROUND TOWN', list('features'))}
@@ -797,17 +1093,22 @@ function shownPlaces() {
   if (filter === 'near') return places.filter((p) => NEAR_GROUPS.includes(p.g.id));
   if (filter === 'saved') return places.filter((p) => me.saved[p.id]);
   if (filter === 'events') return [];
+  const idea = ideaOf(filter);
+  if (idea) return places.filter((p) => idea[3].includes(p.kind));
   return places.filter((p) => p.g.id === filter);
 }
 function shownEvents() {           // events with a spot on the map, for the current chip
-  const mine = (e) => e.mine && e.E > now();
+  const mine = (e) => e.mine && e.E > now(), idea = ideaOf(filter);
+  if (!query.trim() && idea && idea[4]) return allEvents().filter((e) => e.lat != null && e.E > now() && (mine(e) || (inRange(e, [now(), addDays(startOfDay(now()), 3)]) && idea[4](e))));
   if (query.trim() || !['near', 'events'].includes(filter)) return allEvents().filter((e) => e.lat != null && mine(e));
   const win = filter === 'events' ? rangeOf('week') : [now(), addDays(startOfDay(now()), 2)];
   return allEvents().filter((e) => e.lat != null && (inRange(e, win) || mine(e)));
 }
 function renderChips() {
   const chip = (k, label, color) => `<button class="chip${filter === k && !query ? ' on' : ''}" data-act="filter" data-k="${k}">${color ? `<i style="--k:${color}"></i>` : ''}${esc(label)}</button>`;
-  $('#chips').innerHTML = chip('near', 'Near me') + chip('events', 'Happening', '#ffc94a') + (Object.keys(me.saved).length ? chip('saved', 'Saved') : '')
+  const where = `<button class="chip where" data-act="where" aria-label="Change place. Now showing ${esc(hereName())}">${PIN}${esc(hereName().replace(/ County$/, ' Co.'))}</button>`;
+  $('#chips').innerHTML = where + chip('near', me.away || !pos ? 'Around here' : 'Near me') + ideaOrder().map(([k, label, color]) => chip(k, label, color)).join('')
+    + chip('events', 'Happening', '#ffc94a') + (Object.keys(me.saved).length ? chip('saved', 'Saved') : '')
     + GROUPS.filter(([id]) => places.some((p) => p.g.id === id)).map(([id, title, color]) => chip(id, title, color)).join('');
 }
 function renderDeck() {
@@ -823,13 +1124,19 @@ function renderDeck() {
   const evs = shownEvents();
   if (filter === 'events' && !query) cards = evs.slice(0, 14).map(evCard).join('');
   else {
-    if (filter === 'near' && !query) cards += evs.slice(0, 3).map(evCard).join('');
+    if ((filter === 'near' || ideaOf(filter)) && !query) cards += evs.slice(0, 4).map(evCard).join('');
     cards += shownPlaces().sort((a, b) => d2(a) - d2(b)).slice(0, 12).map((p) => `<li><button class="dcard" style="--c:${p.g.color}" data-act="place" data-id="${esc(p.id)}">
       <span class="top">${esc(KIND[p.kind])}<span>${esc(distLabel(p))}</span></span><b>${esc(p.name)}</b>
       <small>${esc(p.extra || p.addr || (me.been[p.id] ? 'Been there' : p.g.title))}</small></button></li>`).join('');
   }
-  $('#deck').innerHTML = cards || `<li class="dcard" style="--c:var(--line)"><b>${loadState === 'loading' ? 'Loading the map…' : loadState === 'failed' ? 'The map data did not load.' : 'Nothing here.'}</b>
-    <small>${loadState === 'failed' ? 'Check your connection, then refresh in Settings.' : loadState === 'loading' ? '' : 'Try another filter or move the map.'}</small></li>`;
+  const text = query.trim();
+  if (!cards && text.length >= 2) {                // nothing here by that name: maybe it is somewhere to go
+    if (locFor !== text) searchLocs(text, () => { if (tab === 'map' && query.trim() === locFor) renderDeck(); });
+    cards = locHits.map((h, i) => `<li><button class="dcard" style="--c:var(--sun)" data-act="pick-loc" data-i="${i}">
+      <span class="top">Go to<span>${h.town ? 'city or ZIP' : 'county'}</span></span><b>${esc(locLabel(h))}</b><small>${esc(locSub(h))}</small></button></li>`).join('');
+  }
+  $('#deck').innerHTML = cards || `<li class="dcard" style="--c:var(--line)"><b>${loadState === 'loading' ? 'Loading the map…' : loadState === 'failed' ? 'The map data did not load.' : text ? 'Nothing by that name.' : 'Nothing here.'}</b>
+    <small>${loadState === 'failed' ? 'Check your connection, then refresh in Settings.' : loadState === 'loading' ? '' : text ? 'Type a county, city or ZIP to go there.' : 'Try another filter or move the map.'}</small></li>`;
   $('#deck').scrollLeft = 0;
 }
 function showMap() {
@@ -841,7 +1148,7 @@ function showMap() {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
     layer = L.layerGroup().addTo(map);
     let t;
-    map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); renderDeck(); }, 120); });
+    map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); renderDeck(); offerHere(); }, 120); });
     const o = origin();
     map.setView([o.lat, o.lon], pos ? 16 : 14);
     mapFresh = false;
@@ -850,6 +1157,10 @@ function showMap() {
   if (focus) { map.setView([focus.lat, focus.lon], Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
   else if (mapFresh) { mapFresh = false; const o = origin(); map.setView([o.lat, o.lon], pos ? 16 : 14); }
   moveMe(); drawMarkers(); renderDeck();
+}
+function offerHere() {             // panned well away from what is loaded: offer to load this area instead
+  const c = map.getCenter(), far = !pack && liveSpot && loadState === 'ready' && km(c.lat, c.lng, liveSpot.lat, liveSpot.lon) > 3 && map.getZoom() >= 11;
+  $('#here').hidden = !far;
 }
 function moveMe() {
   if (!map || !pos) return;
@@ -873,6 +1184,11 @@ function drawMarkers() {
     const mine = evs.some((e) => e.mine);
     L.marker([evs[0].lat, evs[0].lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev${mine ? ' mine' : ''}"><span>${evs.length > 1 ? evs.length : mine ? '★' : '•'}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 500 })
       .on('click', () => (evs.length === 1 ? eventSheet(evs[0].id) : venueSheet(evs))).addTo(layer);
+  }
+  for (const pl of me.plans) {                     // the later stops of your own plans, numbered
+    if (!pl.mine || !pl.stops || pl.stops.length < 2 || withTimes(pl).E < now()) continue;
+    pl.stops.forEach((st, i) => { if (i && st.lat != null) L.marker([st.lat, st.lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev mine"><span>${i + 1}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 480 })
+      .on('click', () => eventSheet(pl.id)).addTo(layer); });
   }
 }
 
@@ -901,13 +1217,14 @@ function placeSheet(id) {
       <button class="ghost" data-act="show-on-map" data-id="${esc(id)}">Show on map</button>
       <button class="ghost${me.saved[id] ? ' on' : ''}" data-act="save-place" data-id="${esc(id)}">${me.saved[id] ? '★ Saved' : '☆ Save'}</button>
       <button class="ghost${me.been[id] ? ' on' : ''}" data-act="been" data-id="${esc(id)}">${me.been[id] ? '✓ Been there' : 'I’ve been here'}</button>
+      <button class="ghost" data-act="add-to-plan" data-id="${esc(id)}">Add to a plan</button>
+      <button class="ghost" data-act="share-place" data-id="${esc(id)}">Share</button>
       ${web}${call}
     </div>
     ${p.kind === 'bikeshare' && paperCfg && paperCfg.bikeshare ? `<div class="livebox" id="livebox" data-id="${esc(id)}">Checking the dock…</div>` : ''}
     ${here.length ? `<h4>Happening here</h4><ul class="rows">${here.map(eventRow).join('')}</ul>` : ''}
     <h4>My note</h4>
     <textarea class="field" id="pnote" data-id="${esc(id)}" placeholder="Who you met, what to remember, when to come back.">${esc(me.notes[id] || '')}</textarea>
-    <button class="ghost" data-act="meetup" data-place="${esc(id)}">Plan a meetup here</button>
     <p class="fine" style="margin-top:12px">Place details come from OpenStreetMap and can be out of date.</p>`);
   if ($('#livebox')) showBikes(p);
 }
@@ -924,6 +1241,8 @@ function eventSheet(id) {
       ${e.v ? `<span><b>${esc(e.v)}</b>${e.r ? ' · ' + esc(e.r) : ''}${e.a ? ' · ' + esc(e.a) : ''}${distLabel(e) ? ' · ' + esc(distLabel(e)) : ''}</span>` : ''}
       ${e.who ? `<span>For: ${esc(e.who)}</span>` : ''}${circle ? `<span>With: ${esc(circle.name)}${circle.people ? ' (' + esc(circle.people) + ')' : ''}</span>` : ''}</div>
     ${e.d || e.n ? `<p>${esc(e.d || e.n)}</p>` : ''}
+    ${e.mine && e.stops && e.stops.length > 1 ? `<h4>Stops</h4><ol class="stops">${e.stops.map((st, i) => `<li><span${st.pid && byId.get(st.pid) ? ` class="ev" data-act="place" data-id="${esc(st.pid)}"` : ''}>${esc(st.n)}</span>
+      ${i ? `<button class="near" data-act="drop-stop" data-id="${esc(id)}" data-i="${i}" aria-label="Remove ${esc(st.n)}">Remove</button>` : ''}</li>`).join('')}</ol>` : ''}
     <div class="btns">
       ${e.u ? `<a class="primary slim" href="${esc(e.u)}" target="_blank" rel="noopener">Details and sign-up</a>` : ''}
       ${e.lat != null ? `<button class="ghost" data-act="show-event" data-id="${esc(id)}">Show on map</button>` : ''}
@@ -947,16 +1266,16 @@ function meetupSheet(opt = {}) {
   const old = opt.edit ? planFor(opt.edit) : null;
   const p = opt.place ? byId.get(opt.place) : old && old.pid ? byId.get(old.pid) : null;
   const d = old ? old.s.slice(0, 10) : dayKey(addDays(now(), 1)), tm = old ? old.s.slice(11, 16) : '18:00';
-  openSheet(`<h3>${old ? 'Edit meetup' : 'Post a meetup'}</h3>
+  openSheet(`<h3>${old ? 'Edit plan' : 'Make a plan'}</h3>
     <form data-form="meetup" data-edit="${esc(old ? old.id : '')}">
-      <label class="lab">What</label><input class="field" name="t" required maxlength="80" placeholder="Saturday run, book club, coffee" value="${esc(old ? old.t : '')}">
+      <label class="lab">What</label><input class="field" name="t" required maxlength="80" placeholder="Date night, Saturday run, coffee with Sam" value="${esc(old ? old.t : '')}">
       <div class="two"><div><label class="lab">Day</label><input class="field" type="date" name="d" required value="${d}"></div>
         <div><label class="lab">Time</label><input class="field" type="time" name="tm" required value="${tm}"></div></div>
       <label class="lab">Where</label><input class="field" name="v" id="mwhere" autocomplete="off" placeholder="Start typing a place" value="${esc(p ? p.name : old ? old.v || '' : '')}">
       <input type="hidden" name="pid" id="mpid" value="${esc(p ? p.id : '')}"><div class="sugg" id="msugg"></div>
       ${me.circles.length ? `<label class="lab">Circle</label><select class="field" name="circle"><option value="">No circle</option>${me.circles.map((c) => `<option value="${esc(c.id)}"${(old && old.circle === c.id) || opt.circle === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
       <label class="lab">Note</label><textarea class="field" name="n" maxlength="240" placeholder="What to bring, where exactly to meet.">${esc(old ? old.n || '' : '')}</textarea>
-      <button class="primary">${old ? 'Save' : 'Post it'}</button>
+      <button class="primary">${old ? 'Save' : 'Save plan'}</button>
     </form>
     <p class="fine" style="margin-top:12px">It goes in your plans and on your map. To invite people, send them the link: it carries the meetup itself, and nothing is stored on a server.</p>`);
 }
@@ -981,6 +1300,7 @@ function inviteSheet(m) {
     <div class="sh-text">${esc(m.t)}</div>
     <div class="sh-meta"><span><b>${esc(whenText(e, true))}</b></span>${m.v ? `<span><b>${esc(m.v)}</b></span>` : ''}</div>
     ${m.n ? `<p>${esc(m.n)}</p>` : ''}
+    ${m.stops ? `<h4>Stops</h4><ol class="stops">${m.stops.map((st) => `<li><span>${esc(st.n)}</span></li>`).join('')}</ol>` : ''}
     <button class="primary" data-act="accept-invite">Add to my plans</button>
     <button class="ghost" data-act="close-sheet">Not now</button>`);
 }
@@ -991,12 +1311,16 @@ function settingsSheet() {
       <input type="checkbox" id="uselocation" ${me.useLocation ? 'checked' : ''}></label>
     <label class="toggle"><span>Verse of the day in the paper<br><span class="fine">A passage from Proverbs, World English Bible.</span></span>
       <input type="checkbox" id="useverse" ${me.verse === false ? '' : 'checked'}></label>
-    <h4>Home town</h4>
-    <form class="inline" data-form="town"><input name="town" placeholder="${esc(me.town ? `${me.town.name}${me.town.admin ? ', ' + me.town.admin : ''}` : 'Arlington, VA')}" autocomplete="off"><button>Change</button></form>
-    <div class="fine" id="ob-err" style="min-height:1.4em;margin-top:6px"></div>
+    <h4>Place</h4>
+    <p class="fine">Showing ${esc(hereName())}${me.county && !pack ? `, ${esc(me.county.state)}` : ''}${me.away ? '. You picked it, so it stays put until you tap the locate button.' : '.'}</p>
+    <button class="ghost" data-act="where">Change place</button>
     <button class="ghost" data-act="refresh">Refresh places and events</button>
     <button class="ghost" data-act="export">Back up what I've saved</button>
     <button class="ghost danger" data-act="erase">Erase everything I've saved</button>
+    <a class="ghost" href="counties.html">For county governments</a>
+    <h4>Storage on this phone</h4>
+    <p class="fine" id="storage">Measuring…</p>
+    <button class="ghost" data-act="clear-cache">Clear downloaded data</button>
     <h4>Privacy</h4>
     <p class="fine">There is no account and no Daylight server. Your circles, plans, notes, saved places and stamps live only in this browser.
       Your position stays on this device. Three things go out: a weather request with your position rounded to about half a mile, map tiles from OpenStreetMap,
@@ -1005,29 +1329,19 @@ function settingsSheet() {
     <h4>Sources</h4>
     <p class="fine">Places: © OpenStreetMap contributors${pack ? ' and Arlington County open data' : ''}. Weather: Open-Meteo and the National Weather Service.
       Events: the calendars named on the Happening tab. The paper: the outlets named under each item.</p>`);
+  showStorage();
 }
 
 // ------------------------------------------------------------------ actions
-async function setTown(text, errEl) {
-  const say = (m) => { if (errEl) errEl.textContent = m; };
-  if (!text.trim()) return say('Type a town, like "Arlington, VA".');
-  say('Looking…');
-  let t = null;
-  try { t = await geocode(text); } catch { return say("Couldn't reach the lookup service. Check your connection."); }
-  if (!t) return say('No town by that name. Try adding the state: "Arlington, VA".');
-  me.town = t; save(); say('');
-  closeSheet(); mapFresh = true; render();
-  wx = await getWeather(); loadData(true);
-}
 async function obLocate() {
   const err = $('#ob-err');
   if (err) err.textContent = 'Finding you…';
   const p = await locate(12000, true);
   if (!p) { if (err) err.textContent = "Couldn't get your location. Type your town instead."; return; }
-  me.useLocation = true;
+  me.useLocation = true; me.away = false; me.county = null;
   const pk = packFor(p);
   me.town = pk ? { name: pk.name, admin: pk.admin, lat: p.lat, lon: p.lon } : { ...(await reverseName(p)), lat: p.lat, lon: p.lon };
-  save(); mapFresh = true; render(); startWatch();
+  save(); closeSheet(); mapFresh = true; if (!['map', 'paper', 'guide'].includes(tab)) tab = 'map'; render(); startWatch();
   wx = await getWeather(); loadData(true);
 }
 function download(name, text, type) {
@@ -1044,6 +1358,44 @@ function resetSearch() { query = ''; $('#search').value = ''; }
 const ACTIONS = {
   tab: (el) => { if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); },
   settings: () => settingsSheet(),
+  where: () => placePicker(),
+  'load-here': async () => { const c = map.getCenter(); browse = { lat: +c.lat.toFixed(4), lon: +c.lng.toFixed(4) }; $('#here').hidden = true; toast('Loading this area…'); await loadData(true); },
+  'pick-loc': (el) => pickLoc(+el.dataset.i),
+  'switch-county': () => { const c = linkCounty; linkCounty = null; if (c) goToPlace({ name: c.name, admin: c.state, lat: c.lat, lon: c.lon, county: c, seat: true }).then(openShared); },
+  'add-link': () => linkSheet(),
+  'drop-link': (el) => { me.links = (me.links || []).filter((l) => l.id !== el.dataset.id); save(); render(); },
+  'share-place': (el) => {
+    const p = byId.get(el.dataset.id);
+    if (p) shareText(p.name, `${p.name} (${KIND[p.kind]})${p.addr ? ', ' + p.addr : ''}`, `${location.origin}${location.pathname}${me.county ? '?c=' + me.county.fips : ''}#p=${b64(JSON.stringify({ n: p.name, k: p.kind, lat: p.lat, lon: p.lon }))}`);
+  },
+  'share-paper': () => {
+    const lead = paper && paper.posts.filter((x) => x.role === 'news').sort((a, b) => b.at - a.at)[0];
+    shareText(`The Daylight: ${hereName()}`, lead ? `Today in ${hereName()}: ${lead.t}` : `Today's paper for ${hereName()}`, `${location.origin}${location.pathname}?${me.county ? 'c=' + me.county.fips + '&' : ''}tab=paper`);
+  },
+  'add-to-plan': (el) => {
+    const p = byId.get(el.dataset.id), open = me.plans.filter((x) => x.mine && withTimes(x).E > now());
+    if (!p) return;
+    if (!open.length) return meetupSheet({ place: p.id });
+    openSheet(`<h3>Add ${esc(p.name)} to…</h3><ul class="rows">${open.map((x) => `<li><button class="row" style="--c:#e09600" data-act="plan-add" data-plan="${esc(x.id)}" data-id="${esc(p.id)}">
+      <span class="main"><b>${esc(x.t)}</b><small>${esc(whenText(withTimes(x)))}${x.v ? ' · starts at ' + esc(x.v) : ''}</small></span><span class="go">+</span></button></li>`).join('')}</ul>
+      <button class="ghost" data-act="meetup" data-place="${esc(p.id)}">Start a new plan here</button>`);
+  },
+  'plan-add': (el) => {
+    const pl = planFor(el.dataset.plan), p = byId.get(el.dataset.id);
+    if (!pl || !p) return;
+    if (!pl.stops) pl.stops = pl.v ? [{ n: pl.v, lat: pl.lat, lon: pl.lon, pid: pl.pid }] : [];
+    if (pl.stops.length >= 8) return toast('Eight stops is plenty for one plan.');
+    pl.stops.push({ n: p.name, lat: p.lat, lon: p.lon, pid: p.id });
+    if (!pl.v) { pl.v = p.name; pl.lat = p.lat; pl.lon = p.lon; pl.pid = p.id; }
+    save(); eventSheet(pl.id); if (tab === 'map') drawMarkers(); else render(); toast(`Stop ${pl.stops.length} added`);
+  },
+  'drop-stop': (el) => { const pl = planFor(el.dataset.id); if (!pl || !pl.stops) return; pl.stops.splice(+el.dataset.i, 1); save(); eventSheet(pl.id); if (tab === 'map') drawMarkers(); },
+  'clear-cache': async () => {
+    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
+    [K_LIVE, K_PAPER, K_BIKES, K_RIVER, K_WEATHER].forEach((k) => localStorage.removeItem(k));
+    paper = null; closeSheet(); toast('Cleared. Fetching fresh…');
+    await loadData(true); printPaper(true);
+  },
   'paper-refresh': () => { toast('Fetching the latest…'); printPaper(true); },
   'close-sheet': () => closeSheet(),
   'ob-locate': () => obLocate(),
@@ -1051,7 +1403,7 @@ const ACTIONS = {
     toast('Finding you…');
     const p = await locate(10000, true);
     if (!p) return toast("Couldn't get your location.");
-    if (!me.useLocation) { me.useLocation = true; save(); startWatch(); }
+    if (!me.useLocation || me.away) { me.useLocation = true; me.away = false; save(); startWatch(); }
     stampNear(); moveMe(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16));
     if (packFor(p) !== pack || (!pack && loadedFor !== liveKey(p))) loadData(true);
   },
@@ -1077,7 +1429,7 @@ const ACTIONS = {
     else { const e = events.find((x) => x.id === id); if (e) { const { S, E, ...rest } = e; me.plans.push(rest); } }
     save(); eventSheet(id); if (tab !== 'map') render();
   },
-  'drop-plan': (el) => { if (!confirm('Delete this meetup?')) return; me.plans = me.plans.filter((p) => p.id !== el.dataset.id); save(); closeSheet(); render(); },
+  'drop-plan': (el) => { if (!confirm('Delete this plan?')) return; me.plans = me.plans.filter((p) => p.id !== el.dataset.id); save(); closeSheet(); render(); },
   ics: (el) => { const e = findEvent(el.dataset.id); if (e) download('daylight-event.ics', icsFor(e), 'text/calendar'); },
   share: (el) => {
     const e = findEvent(el.dataset.id);
@@ -1107,13 +1459,27 @@ document.addEventListener('submit', (ev) => {
   if (!f) return;
   ev.preventDefault();
   const v = Object.fromEntries(new FormData(f));
-  if (f.dataset.form === 'town') return setTown(v.town || '', $('#ob-err'));
+  if (f.dataset.form === 'where') {
+    if (locHits.length) return pickLoc(0);
+    const err = $('#ob-err');
+    if (err) err.textContent = 'Type a county, city or ZIP, then pick it from the list.';
+    return;
+  }
+  if (f.dataset.form === 'link') {
+    const u = /^https?:\/\//i.test(v.u.trim()) ? v.u.trim() : 'https://' + v.u.trim();
+    try { if (!/\./.test(new URL(u).hostname)) throw new Error('no host'); } catch { return toast('That does not look like a web address.'); }
+    me.links = (me.links || []).concat({ id: 'l' + uid(), t: v.t.trim(), u });
+    save(); closeSheet(); render(); return toast('Shortcut added');
+  }
   if (f.dataset.form === 'meetup') {
     const where = (v.v || '').trim(), hit = v.pid ? byId.get(v.pid) : null, p = hit && hit.name === where ? hit : null;
     const plan = { id: f.dataset.edit || 'm' + uid(), mine: true, t: v.t.trim(), s: `${v.d}T${v.tm}`, v: where, n: (v.n || '').trim(), circle: v.circle || '' };
+    const was = planFor(plan.id);
     if (p) { plan.pid = p.id; plan.lat = p.lat; plan.lon = p.lon; }
+    else if (was && was.v === where && was.lat != null) { plan.lat = was.lat; plan.lon = was.lon; if (was.pid) plan.pid = was.pid; }
+    if (was && was.stops) { plan.stops = was.stops.slice(); plan.stops[0] = { n: where, lat: plan.lat, lon: plan.lon, pid: plan.pid }; }
     me.plans = me.plans.filter((x) => x.id !== plan.id).concat(plan);
-    save(); render(); eventSheet(plan.id); toast(f.dataset.edit ? 'Saved' : 'Posted to your plans');
+    save(); render(); eventSheet(plan.id); toast(f.dataset.edit ? 'Saved' : 'Plan saved');
   }
   if (f.dataset.form === 'circle') {
     const c = { id: f.dataset.id || 'c' + uid(), name: v.name.trim(), people: (v.people || '').trim(), spot: (v.spot || '').trim(), when: (v.when || '').trim() };
@@ -1125,7 +1491,8 @@ document.addEventListener('submit', (ev) => {
 let typing;
 document.addEventListener('input', (ev) => {
   const t = ev.target;
-  if (t.id === 'search') { clearTimeout(typing); typing = setTimeout(() => { query = t.value; renderChips(); drawMarkers(); renderDeck(); }, 180); }
+  if (t.id === 'pq') searchLocs(t.value, showLocHits);
+  else if (t.id === 'search') { clearTimeout(typing); typing = setTimeout(() => { query = t.value; renderChips(); drawMarkers(); renderDeck(); }, 180); }
   else if (t.id === 'eq') { clearTimeout(typing); typing = setTimeout(() => { eq = t.value; eshow = 80; render(); const n = $('#eq'); if (n) { n.focus(); try { n.setSelectionRange(eq.length, eq.length); } catch { /* some browsers refuse on search fields */ } } }, 250); }
   else if (t.id === 'pnote') { const id = t.dataset.id; if (t.value.trim()) me.notes[id] = t.value; else delete me.notes[id]; save(); }
   else if (t.id === 'mwhere') { $('#mpid').value = ''; $('#msugg').innerHTML = suggest(t.value).map((p) => `<button type="button" data-act="pick-place" data-id="${esc(p.id)}">${esc(p.name)} <small>${esc(KIND[p.kind])}${distLabel(p) ? ' · ' + esc(distLabel(p)) : ''}</small></button>`).join(''); }
@@ -1147,6 +1514,8 @@ function readInvite() {
     if (!d || !d.t || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(d.s)) return;
     const inv = { t: String(d.t).slice(0, 80), s: d.s, v: String(d.v || '').slice(0, 80), n: String(d.n || '').slice(0, 240), u: /^https:\/\//.test(d.u || '') ? d.u : '' };
     if (typeof d.lat === 'number' && typeof d.lon === 'number') { inv.lat = d.lat; inv.lon = d.lon; }
+    const stops = Array.isArray(d.st) ? d.st.filter((x) => Array.isArray(x) && typeof x[1] === 'number' && typeof x[2] === 'number').slice(0, 8).map((x) => ({ n: String(x[0] || '').slice(0, 80), lat: x[1], lon: x[2] })) : [];
+    if (stops.length > 1) inv.stops = stops;
     inviteSheet(inv);
   } catch { /* not an invite */ }
 }
@@ -1158,6 +1527,7 @@ async function wake() {        // on open and whenever the app comes back to the
   if (me.useLocation) locate(8000).then((p) => {
     if (!p) return;
     stampNear();
+    if (me.away) { if (tab === 'map' && map) moveMe(); return; }
     if (!centered) { centered = true; mapFresh = true; }
     if ($('#sheet').hidden) render();
     if (loadState === 'ready' && (packFor(p) !== pack || (!pack && loadedFor !== liveKey(p)))) loadData(true);
@@ -1183,5 +1553,6 @@ window.addEventListener('hashchange', readInvite);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+if (['map', 'paper', 'events', 'guide', 'mine'].includes(QS.get('tab'))) tab = QS.get('tab');
 if (tab === 'paper') openPaper();
-wake().then(readInvite);
+wake().then(readInvite).then(readLink);

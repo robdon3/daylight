@@ -6,27 +6,34 @@ A companion for where you live: the places, the people and what's happening, on 
 
 ## What it does
 
-- **Explore.** A map of what is around you, sorted into eight kinds: outdoors, sport and fitness, community and clubs,
-  arts and history, food and drink, government and civic, everyday needs, getting around. Search it, save places, keep a
-  note on any of them. Places you stand at while the app is open get stamped "been there".
-- **Paper.** A daily front page for your county, laid out like a newspaper: the National Weather Service forecast and
-  alerts, a lead story and numbered local news, today's and tomorrow's agenda, a numbers box (weather, air quality, sun
-  and moon, river gauge, tides), schools, library, features and a verse. Nobody writes it: it is assembled on the phone
-  from the sources named under each item, and every item opens the original.
-- **Happening.** One list of what is on today, tomorrow, this weekend and beyond, read from the calendars that publish
-  a public feed. Save an event to your plans, add it to your calendar, or see it on the map.
-- **Guide.** How to get things done in your county: report a problem, pay a bill, find the meeting calendar, register
-  to vote, plus one-tap "nearest library, Metro, pharmacy, toilets".
-- **Mine.** Your circles (the groups you want to keep seeing), your plans, your saved places and where you've been.
-  Post a meetup and send the link: the link carries the meetup itself.
+- **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. One tap
+  filters it to an idea: tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
+  or ZIP to go there. Save places, keep notes, share a place by link.
+- **Paper.** A daily front page for the county, laid out like a newspaper: the National Weather Service forecast and
+  alerts, local news where a newsroom is connected, today's agenda, a numbers box (weather, air, sun and moon, river
+  gauge, tides), federal disaster declarations and a verse. Nobody writes it: it is assembled on the phone from the
+  sources named under each item. Share the edition by link.
+- **Happening.** What is on today, tomorrow and this weekend, from the calendars that publish a feed, plus your own plans.
+- **Guide.** How to get things done in the county, with "nearest" buttons, and hand-offs that open the usual apps for
+  food, hotels, cars, jobs and buying and selling with your town already filled in.
+- **Mine.** Plans with several stops that you share as a link, circles, saved places, where you've been, and shortcuts
+  to anything else you use.
 
 The original Daylight game (five small missions a day) is still here, under Mine, The daily five.
 
 ## Where it works
 
-Arlington County, Virginia has a full data pack: about 1,900 places, the Arlington Public Library, Arlington Public
-Schools and EcoAction Arlington calendars, the County's farmers markets, and a guide to County services. Anywhere else,
-the map reads places live from OpenStreetMap around you; there are no events or guide there yet.
+Every county in the United States has an automatic edition: places read live from OpenStreetMap, the paper built from
+national services (National Weather Service, USGS, FEMA, Open-Meteo), and a guide built from the county's official
+website and national services. `data/us-counties.json` is the list of counties, built by `tools/build_counties.py` from
+Census Bureau files.
+
+Arlington County, Virginia also has a full pack: its library, school and community calendars, local newsrooms, farmers
+markets, bikeshare docks and a guide to County services. [docs/county-pack.md](docs/county-pack.md) describes the format,
+and [counties.html](counties.html) is the page for county governments.
+
+Links: `?c=51107` opens a county by its five-digit code, `?tab=paper` opens a tab, and shared places and plans travel in
+the link itself.
 
 ## How it stays current
 
@@ -63,15 +70,18 @@ Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10
 
 ## Privacy
 
-There is no Daylight server. Circles, plans, notes, saved places and stamps live only in the browser's storage.
+There is no Daylight server. Circles, plans, notes, saved places, shortcuts and stamps live only in the browser's storage.
+The app keeps about one megabyte on the phone; each new area or edition replaces the one before.
 
 | Goes out | To | What is sent |
 |---|---|---|
 | Weather | Open-Meteo | Your position rounded to about half a mile |
 | Map tiles | OpenStreetMap | The map squares you look at |
 | Nearby places, outside a covered county | Overpass (OpenStreetMap) | Your position rounded to about a block |
-| Town lookup, if you type a town | Open-Meteo geocoding | The town name you typed |
-| The paper | National Weather Service, Open-Meteo, USGS, NOAA, bible-api.com, and the newsrooms in `paper.json` | The county's center point, never your own position |
+| The paper | National Weather Service, Open-Meteo, USGS, NOAA, FEMA, bible-api.com, and the newsrooms in `paper.json` | The county's center point, never your own position |
+| Finding a place | Open-Meteo geocoding | The county, city or ZIP you typed |
+| County facts | Wikidata | The county's code |
+| Hand-offs and shortcuts | The service you tap | Only what is in the link: your town's name |
 
 Daylight is not affiliated with Arlington County or any organization it links to. Check the organizer's page before
 you go: times change.

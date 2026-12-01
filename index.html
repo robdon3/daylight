@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <div id="app">
@@ -22,16 +22,17 @@
   <main id="view"></main>
   <div id="mapwrap" hidden>
     <div id="maptop">
-      <input id="search" type="search" placeholder="Search places: parks, clubs, coffee…" autocomplete="off" enterkeyhint="search" aria-label="Search places">
+      <input id="search" type="search" placeholder="Search here, or a county, city or ZIP" autocomplete="off" enterkeyhint="search" aria-label="Search places here, or type a county, city or ZIP code to go there">
       <div id="chips"></div>
     </div>
+    <button id="here" data-act="load-here" hidden>Load places in this area</button>
     <div id="map"></div>
     <ol id="deck"></ol>
     <button id="locate" data-act="locate" aria-label="Show where I am">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
     </button>
   </div>
-  <nav id="tabs">
+  <nav id="tabs" aria-label="Sections">
     <button data-act="tab" data-tab="map" class="on">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>
       <span>Explore</span>
@@ -55,9 +56,9 @@
   </nav>
 </div>
 <div id="backdrop" data-act="close-sheet" hidden></div>
-<div id="sheet" role="dialog" aria-modal="true" hidden></div>
-<div id="toast" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-label="Details" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
-<script src="app.js?v=7" defer></script>
+<script src="app.js?v=8" defer></script>
 </body>
 </html>
