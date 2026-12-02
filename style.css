@@ -119,6 +119,19 @@ label.lab { display: block; font: 700 11px var(--sans); letter-spacing: .1em; te
 .dblock.on .dopt { flex: 1 1 46%; padding: 11px 12px; font-size: 15.5px; text-align: left; }
 .dblock.on .dopt small { display: block; margin: 2px 0 0; font-size: 12.5px; }
 .dir { margin-right: 4px; vertical-align: -1px; }
+.pdays { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 10px; }
+.pday { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; }
+.pday.skip { opacity: .6; }
+.phead { display: flex; align-items: center; gap: 8px; }
+.phead b { font: 700 11.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+.phead span { flex: 1; color: var(--mute); font-size: 13px; }
+.pkinds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.pkinds .pill { padding: 6px 11px; font-size: 12.5px; }
+.ppick { border-left: 4px solid var(--c); padding: 1px 0 1px 10px; margin-top: 11px; }
+.ppick b { display: block; font-size: 16px; line-height: 1.25; }
+.ppick small { display: block; color: var(--mute); font-size: 13px; margin-top: 2px; }
+.pbtns { display: flex; gap: 8px; margin-top: 10px; }
+.primary:disabled { opacity: .5; }
 .pin-me .cone { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -34px 0 0 -15px; border-left: 15px solid transparent; border-right: 15px solid transparent;
   border-top: 34px solid rgba(47,124,246,.4); border-radius: 50% 50% 0 0; transform-origin: 15px 34px; }
 .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }

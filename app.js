@@ -420,7 +420,8 @@ function icsFor(e) {
 }
 const b64 = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
-const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [x.n, x.lat, x.lon]) }))}`;
+const stopLabel = (st) => [st.at != null ? hm(st.at) : '', st.w || '', st.n].filter(Boolean).join(' · ');      // "12:30 PM · Lunch · the place"
+const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [stopLabel(x), x.lat, x.lon]) }))}`;
 
 // ------------------------------------------------------------------ sky
 const STARS = [[22, 18], [58, 44], [96, 12], [131, 58], [170, 26], [205, 8], [238, 49], [272, 20], [301, 62], [333, 30], [362, 12], [78, 78], [318, 88], [190, 70]];
@@ -572,6 +573,7 @@ function viewGuide() {
   const nowCard = `<div class="now"><b class="big">${esc(wx ? `${wx.temp}° and ${wx.text}` : lightMsg)}</b>
     ${cue ? `<p>${esc(cue)}</p>` : ''}
     ${day}
+    ${plan.length ? '<button class="ghost" data-act="plan-day" style="margin-top:12px">Plan my day</button>' : ''}
     ${quick ? `<p style="margin-top:14px">Nearest to you:</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
   const next = today.length ? `<h2 class="sec">Next up today <span data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
   const g = guide || countyGuide();
@@ -583,7 +585,7 @@ function viewGuide() {
 }
 function viewMine() {
   const upcoming = allEvents().filter((e) => planFor(e.id) && e.E > now());
-  const plans = upcoming.length ? `<ul class="rows">${upcoming.map(eventRow).join('')}</ul>` : '<p class="empty">Nothing planned. Save something from Happening, or post a meetup.</p>';
+  const plans = upcoming.length ? `<ul class="rows">${upcoming.map(eventRow).join('')}</ul>` : '<p class="empty">Nothing planned yet. Plan your day below, or save something from Happening.</p>';
   const count = (c) => c.people.split(',').filter((x) => x.trim()).length;
   const circles = me.circles.length ? `<ul class="rows">${me.circles.map((c) => `<li><button class="row" style="--c:#8a52d9" data-act="circle" data-id="${esc(c.id)}">
       <span class="main"><b>${esc(c.name)}</b><small>${esc([c.people ? (count(c) === 1 ? '1 person' : `${count(c)} people`) : '', c.spot, c.when].filter(Boolean).join(' · ') || 'Add people, a usual spot and a usual time')}</small></span>
@@ -595,6 +597,7 @@ function viewMine() {
     return all.length ? `<div class="stat" style="--k:${color}"><b>${esc(title)}</b><span>${n} of ${all.length}</span><div class="bar"><i style="width:${Math.max(n ? 2 : 0, n / all.length * 100).toFixed(1)}%"></i></div></div>` : '';
   }).join('');
   return `<h2 class="sec">My plans <span>${upcoming.length || ''}</span></h2>${plans}
+    <button class="ghost" data-act="plan-day">Plan my day</button>
     <button class="ghost" data-act="meetup">Make a plan</button>
     <h2 class="sec">My circles</h2>${circles}
     <button class="ghost" data-act="circle" data-id="">New circle</button>
@@ -898,6 +901,59 @@ function dayPlan() {
     return { name, from, on, walk, items };
   }).filter((b) => b.items.length);
 }
+const DAY_AT = { Morning: 480, Midday: 750, Afternoon: 930, 'After work': 1050, Evening: 1170 };      // a usual time for each part of the day
+let dayDraft = null;
+function openAt(p, min, plus = 0) {              // is this place open at that time of day? null when the map does not say
+  const week = p.hours ? weekHours(p.hours) : null;
+  if (!week) return null;
+  const d = ((now().getDay() + 6) % 7 + plus) % 7;
+  return week[d].some(([a, b]) => min >= a && min + 30 <= b) || week[(d + 6) % 7].some(([, b]) => b > 1440 && min + 30 <= b - 1440);
+}
+function draftDay(plus) {
+  const t = now(), m = t.getHours() * 60 + t.getMinutes(), air = wx && wx.rough ? 'rainy' : 'outside';
+  const parts = DAY.filter(([, , b]) => plus || m < b - 20).map(([name, , b, keys]) => ({ name, use: true, k: 0, i: 0, keys: keys.map((k) => (k === 'air' ? air : k)),
+    at: plus || m < DAY_AT[name] ? DAY_AT[name] : Math.min(b - 15, Math.ceil((m + 10) / 15) * 15) }));      // the part you are in starts from now
+  dayDraft = { plus, parts };
+  if (!parts.length && !plus) draftDay(1);       // today is over: plan tomorrow
+}
+function dayCands(part) {                         // places for one part of the day: your saved ones first, then nearest
+  const o = origin();
+  return placesOf(part.keys[part.k]).filter((p) => openAt(p, part.at, dayDraft.plus) !== false)
+    .sort((a, b) => (!!me.saved[b.id] - !!me.saved[a.id]) || metersBetween(o, a) - metersBetween(o, b)).slice(0, 12);
+}
+function daySheet() {
+  if (!dayDraft) draftDay(0);
+  const d = dayDraft, used = new Set(), keep = $('#sheet').hidden ? 0 : $('#sheet').scrollTop;
+  const rows = d.parts.map((part, idx) => {
+    const cands = dayCands(part).filter((p) => !used.has(p.id)), p = cands.length ? cands[part.i % cands.length] : null;
+    part.pick = p ? p.id : null;
+    if (p && part.use) used.add(p.id);
+    const label = filterMeta(part.keys[part.k])[1], st = p ? openAt(p, part.at, d.plus) : null;
+    const kinds = part.keys.length > 1 ? `<div class="pkinds">${part.keys.map((k, j) => `<button class="pill${j === part.k ? ' on' : ''}" data-act="day-kind" data-i="${idx}" data-j="${j}" aria-pressed="${j === part.k}">${esc(filterMeta(k)[1])}</button>`).join('')}</div>` : '';
+    const pick = p ? `<div class="ppick" style="--c:${p.g.color}"><b>${esc(p.name)}</b><small>${esc([me.saved[p.id] ? 'Saved' : '', st === true ? 'Open then' : 'Hours not listed', cap(p.extra) || p.addr, awayText(p)].filter(Boolean).join(' · '))}</small></div>
+        <div class="pbtns">${cands.length > 1 ? `<button class="near" data-act="day-next" data-i="${idx}">Another</button>` : ''}<button class="near" data-act="show-on-map" data-id="${esc(p.id)}">On the map</button></div>`
+      : `<p class="fine" style="margin:8px 0 0">Nothing listed for ${esc(label.toLowerCase())} around here at that hour.</p>`;
+    return `<li class="pday${part.use ? '' : ' skip'}"><div class="phead"><b>${esc(part.name)}</b><span>${esc(hm(part.at))}</span><button class="near" data-act="day-skip" data-i="${idx}">${part.use ? 'Skip' : 'Add back'}</button></div>
+      ${part.use ? kinds + pick : ''}</li>`;
+  });
+  const n = d.parts.filter((x) => x.use && x.pick).length;
+  openSheet(`<h3>Plan my day</h3>
+    <div class="pkinds" style="margin:0 0 10px"><button class="pill${d.plus ? '' : ' on'}" data-act="day-when" data-plus="0">Today</button><button class="pill${d.plus ? ' on' : ''}" data-act="day-when" data-plus="1">Tomorrow</button></div>
+    <p class="fine">One pick for each part of the day: your saved places first, then the nearest. Swap any of them and skip what you don't want.</p>
+    <ol class="pdays">${rows.join('')}</ol>
+    <button class="primary" data-act="day-save"${n ? '' : ' disabled'}>${n ? `Save a plan with ${plural(n, 'stop')}` : 'Nothing picked'}</button>`);
+  $('#sheet').scrollTop = keep;
+}
+function saveDay() {
+  const d = dayDraft, day = addDays(now(), d.plus), dk = dayKey(day), hhmm = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+  const stops = d.parts.filter((x) => x.use && x.pick && byId.get(x.pick)).map((x) => { const p = byId.get(x.pick); return { n: p.name, lat: p.lat, lon: p.lon, pid: p.id, at: x.at, w: filterMeta(x.keys[x.k])[1] }; });
+  if (!stops.length) return;
+  const end = stops[stops.length - 1].at + 75;
+  const plan = { id: 'm' + uid(), mine: true, t: `${day.toLocaleDateString([], { weekday: 'long' })}: my day`, s: `${dk}T${hhmm(stops[0].at)}`,
+    e: `${end >= 1440 ? dayKey(addDays(day, 1)) : dk}T${hhmm(end % 1440)}`, v: stops[0].n, lat: stops[0].lat, lon: stops[0].lon, pid: stops[0].pid, n: '', stops };
+  me.plans.push(plan); save(); dayDraft = null;
+  render(); eventSheet(plan.id); toast('Plan saved. It is under Mine and on your map.');
+}
 function airCue() {                                // one plain line on what the weather means for going out
   if (!wx) return '';
   const h = now().getHours();
@@ -984,7 +1040,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 26;
+const APP_V = 27;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1792,7 +1848,7 @@ function eventSheet(id) {
       ${e.v ? `<span><b>${esc(e.v)}</b>${e.r ? ' · ' + esc(e.r) : ''}${e.a ? ' · ' + esc(e.a) : ''}${distLabel(e) ? ' · ' + esc(distLabel(e)) : ''}</span>` : ''}
       ${e.who ? `<span>For: ${esc(e.who)}</span>` : ''}${circle ? `<span>With: ${esc(circle.name)}${circle.people ? ' (' + esc(circle.people) + ')' : ''}</span>` : ''}</div>
     ${e.d || e.n ? `<p>${esc(e.d || e.n)}</p>` : ''}
-    ${e.mine && e.stops && e.stops.length > 1 ? `<h4>Stops</h4><ol class="stops">${e.stops.map((st, i) => `<li><span${st.pid && byId.get(st.pid) ? ` class="ev" data-act="place" data-id="${esc(st.pid)}"` : ''}>${esc(st.n)}</span>
+    ${e.mine && e.stops && e.stops.length > 1 ? `<h4>Stops</h4><ol class="stops">${e.stops.map((st, i) => `<li><span${st.pid && byId.get(st.pid) ? ` class="ev" data-act="place" data-id="${esc(st.pid)}"` : ''}>${esc(stopLabel(st))}</span>
       ${i ? `<button class="near" data-act="drop-stop" data-id="${esc(id)}" data-i="${i}" aria-label="Remove ${esc(st.n)}">Remove</button>` : ''}</li>`).join('')}</ol>` : ''}
     <div class="btns">
       ${e.u ? `<a class="primary slim" href="${esc(e.u)}" target="_blank" rel="noopener">Details and sign-up</a>` : ''}
@@ -1975,6 +2031,12 @@ const ACTIONS = {
     closeSheet(); resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck();
   },
   filters: () => filterSheet(),
+  'plan-day': () => { const t = now(); draftDay(t.getHours() * 60 + t.getMinutes() >= 1290 ? 1 : 0); daySheet(); },      // late in the evening, the day to plan is tomorrow
+  'day-when': (el) => { draftDay(+el.dataset.plus); daySheet(); },
+  'day-kind': (el) => { const x = dayDraft.parts[+el.dataset.i]; x.k = +el.dataset.j; x.i = 0; daySheet(); },
+  'day-next': (el) => { dayDraft.parts[+el.dataset.i].i++; daySheet(); },
+  'day-skip': (el) => { const x = dayDraft.parts[+el.dataset.i]; x.use = !x.use; daySheet(); },
+  'day-save': () => saveDay(),
   'go-filter': (el) => { filter = el.dataset.k; resetSearch(); chosenAuto = true; tab = 'map'; render(); },
   card: (el) => { const k = el.dataset.k; if (k !== chosen || wide()) { choose(k, wide()); deckTo(true); } if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); },
   'card-save': (el) => {
@@ -2052,7 +2114,8 @@ document.addEventListener('submit', (ev) => {
     const was = planFor(plan.id);
     if (p) { plan.pid = p.id; plan.lat = p.lat; plan.lon = p.lon; }
     else if (was && was.v === where && was.lat != null) { plan.lat = was.lat; plan.lon = was.lon; if (was.pid) plan.pid = was.pid; }
-    if (was && was.stops) { plan.stops = was.stops.slice(); plan.stops[0] = { n: where, lat: plan.lat, lon: plan.lon, pid: plan.pid }; }
+    if (was && was.stops) { plan.stops = was.stops.slice(); plan.stops[0] = { ...(was.v === where ? was.stops[0] : {}), n: where, lat: plan.lat, lon: plan.lon, pid: plan.pid }; }
+    if (was && was.e && was.s === plan.s) plan.e = was.e;      // editing the name or note of a day plan keeps its length
     me.plans = me.plans.filter((x) => x.id !== plan.id).concat(plan);
     save(); render(); eventSheet(plan.id); toast(f.dataset.edit ? 'Saved' : 'Plan saved');
   }
