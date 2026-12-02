@@ -15,7 +15,7 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--sans); }
   header { background: linear-gradient(#0b1026, #27356b 55%, #a8566f 100%); color: #fff; padding: 56px 22px 44px; }
   .wrap { max-width: 720px; margin: 0 auto; }
-  .mark { font: 700 15px/1 var(--serif); letter-spacing: .26em; opacity: .9; }
+  .mark { display: inline-block; font: 700 15px/1 var(--serif); letter-spacing: .26em; opacity: .9; color: #fff; text-decoration: none; padding: 8px 0; }
   h1 { font: 700 clamp(30px, 6vw, 44px)/1.12 var(--serif); margin: 18px 0 14px; }
   header p { font-size: 19px; margin: 0 0 26px; max-width: 34em; }
   main { padding: 34px 22px 60px; }
@@ -40,7 +40,7 @@
 </head>
 <body>
 <header><div class="wrap">
-  <div class="mark">DAYLIGHT</div>
+  <a class="mark" href="./" aria-label="Back to Daylight">‹ DAYLIGHT</a>
   <h1>Your county, in every resident's pocket.</h1>
   <p>Daylight puts a county's places, events, services and daily paper on one map. It is a web app: no download, no account. It already has an edition for every county in the United States, and a county can make its own edition official.</p>
   <div class="finder">

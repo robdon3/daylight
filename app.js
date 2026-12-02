@@ -73,6 +73,8 @@ const pad = (n) => String(n).padStart(2, '0');
 const wideQ = matchMedia('(min-width: 700px), (min-width: 540px) and (orientation: landscape)');
 const wide = () => wideQ.matches;
 const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;      // opened from the Home Screen: no address bar, no reload button, no back button
+if (installed) document.documentElement.classList.add('installed');
 const FAKE_NOW = new URLSearchParams(location.search).get('now');   // ?now=2026-06-01T15:30 for testing
 const now = () => (FAKE_NOW ? new Date(FAKE_NOW) : new Date());
 const dayKey = (d = now()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -297,7 +299,7 @@ async function liveRows(o) {       // no pack here: read what's within about two
     '["club"]', '["office"~"^(association|ngo|government|charity|foundation)$"]', '["tourism"~"^(museum|gallery|artwork|attraction|viewpoint|hotel|motel|guest_house|hostel)$"]',
     '["historic"~"^(memorial|monument)$"]["name"]', '["shop"~"^(bakery|supermarket|greengrocer|laundry|dry_cleaning|hardware|doityourself|bicycle|books)$"]',
     '["railway"="station"]'];
-  const els = await overpass(`[out:json][timeout:40];(${sel.map((s) => `nwr${s}${a};`).join('')});out center tags 2500;`, 45000);
+  const els = await overpass(`[out:json][timeout:25];(${sel.map((s) => `nwr${s}${a};`).join('')});out center tags 2500;`, 30000);
   const seen = new Set();
   rows = [];
   for (const e of els) {
@@ -454,6 +456,7 @@ function renderSky() {
   el.innerHTML = `
     <div class="sky-top"><span class="wordmark">DAYLIGHT</span>
       <span class="sky-date${alert ? ' alert' : ''}"${alert ? ' data-act="tab" data-tab="paper"' : ''}>${line}</span>${temp}
+      ${installed ? `<button class="gear" data-act="reload" aria-label="Reload Daylight"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>` : ''}
       <button class="gear" data-act="settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
       </button></div>
@@ -927,7 +930,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 22;
+const APP_V = 23;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1444,7 +1447,7 @@ function renderDeck() {
     if (cards) note = 'not here, but you can go there';
   }
   deck.innerHTML = cards || `<li class="none"><div class="dcard"><b>${loadState === 'loading' ? 'Loading the map…' : loadState === 'failed' ? 'The map data did not load.' : text ? 'Nothing by that name.' : 'Nothing here.'}</b>
-    <small>${loadState === 'failed' ? 'Check your connection, then refresh in Settings.' : loadState === 'loading' ? '' : text ? 'Type a county, city or ZIP to go there.' : 'Try another filter or move the map.'}</small></div></li>`;
+    <small>${loadState === 'failed' ? 'Check your connection. <button class="near" data-act="refresh">Try again</button>' : loadState === 'loading' ? '' : text ? 'Type a county, city or ZIP to go there.' : 'Try another filter or move the map.'}</small></div></li>`;
   head.hidden = !note;
   head.innerHTML = note ? `<span class="what"><b>${esc(filterName())}</b>${esc(note)}</span><span id="deckpos"></span>` : '';
   deckTo(false); markChosen();
@@ -1647,7 +1650,7 @@ function drawMarkers() {
 }
 
 // ------------------------------------------------------------------ sheets and toasts
-function openSheet(html) { $('#sheet').innerHTML = '<button class="sh-x" data-act="close-sheet" aria-label="Close">×</button>' + html; $('#sheet').hidden = false; $('#backdrop').hidden = false; $('#sheet').scrollTop = 0; }
+function openSheet(html) { $('#sheet').style.transform = ''; $('#sheet').style.transition = ''; $('#sheet').innerHTML = '<button class="sh-x" data-act="close-sheet" aria-label="Close">×</button>' + html; $('#sheet').hidden = false; $('#backdrop').hidden = false; $('#sheet').scrollTop = 0; }
 function closeSheet() { $('#sheet').hidden = true; $('#backdrop').hidden = true; }
 function toast(msg) {
   const t = $('#toast');
@@ -1777,6 +1780,7 @@ function settingsSheet() {
     <h4>Storage on this phone</h4>
     <p class="fine" id="storage">Measuring…</p>
     <button class="ghost" data-act="clear-cache">Clear downloaded data</button>
+    <button class="ghost" data-act="reload">Reload Daylight</button>
     <h4>Privacy</h4>
     <p class="fine">There is no account and no Daylight server. Your circles, plans, notes, saved places and stamps live only in this browser.
       Your position stays on this device. Four things go out: a weather request with your position rounded to about half a mile, map tiles from OpenStreetMap,
@@ -1856,6 +1860,7 @@ const ACTIONS = {
   },
   'paper-refresh': () => { toast('Fetching the latest…'); printPaper(true); },
   'close-sheet': () => closeSheet(),
+  reload: () => { try { sessionStorage.setItem('daylight.tab', tab); } catch { /* fine */ } location.reload(); },
   'ob-locate': () => obLocate(),
   locate: async () => {
     toast('Finding you…');
@@ -1977,6 +1982,38 @@ document.addEventListener('change', (ev) => {
   else { stopWatch(); pos = null; if (meMarker) { meMarker.remove(); meMarker = null; } }
 });
 
+// ------------------------------------------------------------------ touch: what a phone app is expected to do
+(() => {                             // pull down at the top of a page to refresh it
+  const view = $('#view'), tip = document.createElement('div');
+  tip.id = 'ptr'; tip.hidden = true; $('#app').append(tip);
+  let y0 = null, pull = 0;
+  view.addEventListener('touchstart', (e) => { y0 = me.town && view.scrollTop <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null; pull = 0; }, { passive: true });
+  view.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    pull = view.scrollTop > 0 ? 0 : e.touches[0].clientY - y0;
+    tip.hidden = pull < 28; tip.textContent = pull > 90 ? 'Release to refresh' : 'Pull to refresh'; tip.style.opacity = Math.min(1, pull / 90);
+  }, { passive: true });
+  const end = () => { if (y0 === null) return; y0 = null; tip.hidden = true; if (pull > 90) ACTIONS.refresh(); pull = 0; };
+  view.addEventListener('touchend', end); view.addEventListener('touchcancel', () => { y0 = null; pull = 0; tip.hidden = true; });
+})();
+(() => {                             // drag a sheet down to close it
+  const sh = $('#sheet');
+  let y0 = null, dy = 0;
+  sh.addEventListener('touchstart', (e) => { y0 = !wide() && sh.scrollTop <= 0 && e.touches.length === 1 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  sh.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = sh.scrollTop > 0 ? 0 : e.touches[0].clientY - y0;
+    if (dy > 0) { sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  const end = () => {
+    if (y0 === null) return;
+    y0 = null; sh.style.transition = 'transform .18s ease-out';
+    if (dy > 110) { sh.style.transform = 'translateY(100%)'; setTimeout(() => { closeSheet(); sh.style.transform = ''; sh.style.transition = ''; }, 170); } else sh.style.transform = '';
+    dy = 0;
+  };
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+})();
+
 // ------------------------------------------------------------------ start
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('keys'); });
 addEventListener('pointerdown', () => document.body.classList.remove('keys'));
@@ -2038,6 +2075,7 @@ window.addEventListener('hashchange', readInvite);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+try { const was = sessionStorage.getItem('daylight.tab'); sessionStorage.removeItem('daylight.tab'); if (['map', 'paper', 'events', 'guide', 'mine'].includes(was)) tab = was; } catch { /* fine */ }      // a reload comes back to the tab you were on
 if (['map', 'paper', 'events', 'guide', 'mine'].includes(QS.get('tab'))) tab = QS.get('tab');
 if (tab === 'paper') openPaper();
 wake().then(readInvite).then(readLink);

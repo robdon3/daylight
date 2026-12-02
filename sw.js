@@ -1,5 +1,5 @@
 // Daylight service worker: keeps the app opening when you're offline.
-const CACHE = 'daylight-v22';
+const CACHE = 'daylight-v23';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const EXTRA = [];     // county data is fetched when you are in that county, never ahead of time

@@ -83,6 +83,10 @@ Plain HTML, CSS and JavaScript. No build step, no account, no server. `data/arli
 `.github/workflows/refresh-data.yml` is the scheduled job that rebuilds the pack on GitHub. It commits only when a
 source actually changed, so pull before you push.
 
+Installed on an iPhone's Home Screen it has no browser bar, so the header carries its own reload button, pages
+pull down to refresh, and sheets drag down to close. Test changes there too: an installed web app is laid out in a
+box shorter than the screen, which `--lift` in `style.css` corrects.
+
 Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10:30` fakes the clock for testing.
 
 ## Privacy
