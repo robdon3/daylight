@@ -98,6 +98,66 @@ function km(a, b, c, d) {
 const metersBetween = (a, b) => km(a.lat, a.lon, b.lat, b.lon) * 1000;
 const farText = (m) => (m < 300 ? `${Math.max(10, Math.round(m * 3.281 / 10) * 10)} ft` : m < 16000 ? `${(m / 1609).toFixed(1)} mi` : `${Math.round(m / 1609)} mi`);
 const distLabel = (p) => (pos && p && p.lat != null ? (metersBetween(pos, p) < 60 ? 'right here' : farText(metersBetween(pos, p))) : '');
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+const awayText = (p) => {           // close things in minutes on foot, the rest in miles
+  if (!pos || !p || p.lat == null) return '';
+  const m = metersBetween(pos, p);
+  return m < 60 ? 'right here' : m <= 1600 ? `${Math.max(1, Math.round(m * 1.25 / 80))} min walk` : farText(m);
+};
+
+// is it open? Reads the common shapes of OpenStreetMap opening hours; anything it cannot read is left unsaid
+const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'], DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const hoursSeen = new Map();
+function weekHours(text) {
+  if (hoursSeen.has(text)) return hoursSeen.get(text);
+  const s = String(text || '').trim();
+  let out = null;
+  if (/^24\/7$/.test(s)) out = DAYS.map(() => [[0, 1440]]);
+  else if (s) {
+    const week = DAYS.map(() => []), D = '(?:Mo|Tu|We|Th|Fr|Sa|Su)', T = '\\d{1,2}:\\d{2}';
+    const rule = new RegExp(`^(${D}(?:\\s*[-,]\\s*${D})*)?\\s*((?:${T}\\s*-\\s*${T}\\s*,?\\s*)+|off|closed)$`, 'i');
+    const parts = s.replace(/(\d|off|closed)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/gi, '$1 & ').split(/\s*([;&])\s*/);
+    let ok = true;
+    for (let i = 0; i < parts.length && ok; i += 2) {
+      const part = parts[i].trim(), adds = parts[i - 1] === '&';
+      if (!part || /^PH\b/i.test(part)) continue;
+      const m = rule.exec(part);
+      if (!m) { ok = false; break; }
+      const days = new Set();
+      if (!m[1]) DAYS.forEach((_, d) => days.add(d));
+      else for (const bit of m[1].split(',')) {
+        const [a, b] = bit.trim().split(/\s*-\s*/).map((x) => DAYS.findIndex((d) => d.toLowerCase() === x.toLowerCase()));
+        if (b == null) days.add(a); else for (let d = a; ; d = (d + 1) % 7) { days.add(d); if (d === b) break; }
+      }
+      const spans = /^(off|closed)$/i.test(m[2]) ? [] : m[2].split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+        const [a, b] = x.split('-').map((t) => { const [h, mm] = t.trim().split(':').map(Number); return h * 60 + mm; });
+        return [a, b <= a ? b + 1440 : b];
+      });
+      for (const d of days) week[d] = adds ? week[d].concat(spans) : spans.slice();
+    }
+    if (ok && week.some((d) => d.length)) out = week.map((d) => d.sort((a, b) => a[0] - b[0]));
+  }
+  hoursSeen.set(text, out);
+  return out;
+}
+const hm = (m) => { m = ((m % 1440) + 1440) % 1440; if (!m) return 'midnight'; if (m === 720) return 'noon'; const h = Math.floor(m / 60); return `${h % 12 || 12}${m % 60 ? ':' + pad(m % 60) : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+function openState(p) {
+  const week = p && p.hours ? weekHours(p.hours) : null;
+  if (!week) return null;
+  if (week.every((d) => d.length === 1 && d[0][0] === 0 && d[0][1] >= 1440)) return { open: true, text: 'Open 24 hours' };
+  const t = now(), d = (t.getDay() + 6) % 7, m = t.getHours() * 60 + t.getMinutes();
+  const late = week[(d + 6) % 7].find(([, b]) => b > 1440 && m < b - 1440);       // still open from last night
+  const cur = week[d].find(([a, b]) => m >= a && m < b);
+  if (cur || late) {
+    const end = cur ? cur[1] : late[1] - 1440, left = end - m;
+    return left <= 45 ? { open: true, soon: true, text: `Closes at ${hm(end)}` } : { open: true, text: `Open until ${hm(end)}` };
+  }
+  for (let i = 0; i < 8; i++) {
+    const next = week[(d + i) % 7].find(([a]) => i > 0 || a > m);
+    if (next) return { open: false, text: i === 0 ? `Closed until ${hm(next[0])}` : i === 1 ? `Closed until ${hm(next[0])} tomorrow` : `Closed until ${DAY_NAMES[(d + i) % 7]} ${hm(next[0])}` };
+  }
+  return { open: false, text: 'Closed' };
+}
 
 // ------------------------------------------------------------------ what you keep (this browser only)
 function freshMe() { return { v: 1, town: null, useLocation: false, saved: {}, been: {}, notes: {}, circles: [], plans: [] }; }
@@ -202,7 +262,7 @@ function setPlaces(rows) {
 const withTimes = (e) => {
   const S = parseLocal(e.s);
   const E = e.e ? parseLocal(e.e) : e.ad ? addDays(S, 1) : new Date(S.getTime() + (e.mine ? 5400e3 : 3600e3));
-  return { ...e, S, E: E > S ? E : new Date(S.getTime() + 3600e3) };
+  return { ...e, S, E: E > S ? E : new Date(S.getTime() + 3600e3), off: /^\W*(cancel+ed|postponed)\b/i.test(e.t || '') };
 };
 function setEvents(rows) { events = (rows || []).map(withTimes); }
 function overpass(q, timeout) {   // ask one map server; if it is slow or down, ask the next too. First good answer wins
@@ -414,7 +474,7 @@ function viewWelcome() {
 function eventRow(e) {
   const [label, color] = ECAT[catOf(e)] || ['Event', '#6b7280'];
   const sub = [e.v, e.r, distLabel(e)].filter(Boolean).join(' · ');
-  return `<li><button class="row" style="--c:${color}" data-act="event" data-id="${esc(e.id)}">
+  return `<li><button class="row${e.off ? ' off' : ''}" style="--c:${color}" data-act="event" data-id="${esc(e.id)}">
     <span class="when"><b>${e.ad ? 'All day' : esc(clock(e.S))}</b>${esc(e.S.toLocaleDateString([], { weekday: 'short' }))}</span>
     <span class="main"><b>${esc(e.t)}</b><small>${esc(sub || e.who || e.g || '')}</small></span>
     <span class="tag">${esc(label)}${planFor(e.id) && !e.mine ? ' ★' : ''}</span></button></li>`;
@@ -607,7 +667,7 @@ async function goToPlace(p) {                      // p: {name, admin, lat, lon,
   me.away = !p.here; browse = null;
   save();
   places = []; byId = new Map(); placeByName = new Map(); events = []; eventsMeta = null; guide = null; paperCfg = null; pack = null; loadedFor = ''; loadState = 'loading';   // nothing from the last place may linger
-  closeSheet(); resetSearch(); filter = 'near'; mapFresh = true; centered = true;
+  closeSheet(); resetSearch(); filter = 'near'; chosen = null; chosenAuto = true; mapFresh = true; centered = true;
   if (p.seat && me.county) {                       // a county was picked: open on its county seat
     toast(`Opening ${p.name}…`);
     await Promise.race([countyFacts(), new Promise((r) => setTimeout(r, 6000))]);
@@ -798,7 +858,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 9;
+const APP_V = 10;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1034,7 +1094,7 @@ function viewPaper() {
 
   // the day's agenda, run together the way a paper lists scores
   const agenda = (label, win) => {
-    const evs = allEvents().filter((e) => inRange(e, win));
+    const evs = allEvents().filter((e) => !e.off && inRange(e, win));
     if (!evs.length) return '';
     const groups = [['mine', 'Your plans'], ['library', 'Library'], ['schools', 'Schools'], ['community', 'Community']].map(([k, name]) => {
       const list = evs.filter((e) => catOf(e) === k);
@@ -1099,11 +1159,11 @@ function shownPlaces() {
   return places.filter((p) => p.g.id === filter);
 }
 function shownEvents() {           // events with a spot on the map, for the current chip
-  const mine = (e) => e.mine && e.E > now(), idea = ideaOf(filter);
-  if (!query.trim() && idea && idea[4]) return allEvents().filter((e) => e.lat != null && e.E > now() && (mine(e) || (inRange(e, [now(), addDays(startOfDay(now()), 3)]) && idea[4](e))));
-  if (query.trim() || !['near', 'events'].includes(filter)) return allEvents().filter((e) => e.lat != null && mine(e));
+  const mine = (e) => e.mine && e.E > now(), idea = ideaOf(filter), live = allEvents().filter((e) => !e.off);
+  if (!query.trim() && idea && idea[4]) return live.filter((e) => e.lat != null && e.E > now() && (mine(e) || (inRange(e, [now(), addDays(startOfDay(now()), 3)]) && idea[4](e))));
+  if (query.trim() || !['near', 'events'].includes(filter)) return live.filter((e) => e.lat != null && mine(e));
   const win = filter === 'events' ? rangeOf('week') : [now(), addDays(startOfDay(now()), 2)];
-  return allEvents().filter((e) => e.lat != null && (inRange(e, win) || mine(e)));
+  return live.filter((e) => e.lat != null && (inRange(e, win) || mine(e)));
 }
 function renderChips() {
   const chip = (k, label, color) => `<button class="chip${filter === k && !query ? ' on' : ''}" data-act="filter" data-k="${k}">${color ? `<i style="--k:${color}"></i>` : ''}${esc(label)}</button>`;
@@ -1112,44 +1172,133 @@ function renderChips() {
     + chip('events', 'Happening', '#ffc94a') + (Object.keys(me.saved).length ? chip('saved', 'Saved') : '')
     + GROUPS.filter(([id]) => places.some((p) => p.g.id === id)).map(([id, title, color]) => chip(id, title, color)).join('');
 }
+// The row of cards and the pins are one thing seen twice: the card in front is the pin with the name on it.
+// Swipe the cards and the map follows; tap a pin and its card comes to the front; tap the card (or the lit pin) for the details.
+let chosen = null, chosenAuto = true, deckKeys = [], deckAt = 0, quiet = 0, selMarker = null, deckTimer = null;
+const thingOf = (k) => (!k ? null : k[0] === 'p' ? byId.get(k.slice(2)) : findEvent(k.slice(2))) || null;
+function evWhen(e) {
+  const t = now();
+  if (e.S <= t && e.E > t) return e.ad ? 'Today, all day' : `Now, until ${clock(e.E)}`;
+  const day = dayKey(e.S) === dayKey(t) ? 'Today' : dayKey(e.S) === dayKey(addDays(t, 1)) ? 'Tomorrow' : e.S.toLocaleDateString([], { weekday: 'short' });
+  return e.ad ? `${day}, all day` : `${day} ${clock(e.S)}`;
+}
+function filterName() {
+  if (query.trim()) return `“${query.trim()}”`;
+  if (filter === 'near') return me.away || !pos ? 'Around here' : 'Near me';
+  if (filter === 'events') return 'Happening this week';
+  if (filter === 'saved') return 'Saved';
+  const idea = ideaOf(filter), g = GROUPS.find(([id]) => id === filter);
+  return idea ? idea[1] : g ? g[1] : 'Here';
+}
 function renderDeck() {
+  const deck = $('#deck'), head = $('#deckhead');
   const c = map ? map.getCenter() : null, ref = c ? { lat: c.lat, lon: c.lng } : origin();
+  const box = seenBox(), inView = (x) => !box || box.contains([x.lat, x.lon]);
   const d2 = (p) => (p.lat - ref.lat) ** 2 + ((p.lon - ref.lon) * 0.78) ** 2;
-  const evCard = (e) => {
-    const [label, color] = ECAT[catOf(e)] || ['Event', '#e09600'];
-    const when = dayKey(e.S) === dayKey() ? (e.S < now() ? 'now' : clock(e.S)) : `${e.S.toLocaleDateString([], { weekday: 'short' })} ${e.ad ? '' : clock(e.S)}`;
-    return `<li><button class="dcard" style="--c:${color}" data-act="event" data-id="${esc(e.id)}">
-      <span class="top">${esc(label)}<span>${esc(when)}</span></span><b>${esc(e.t)}</b><small>${esc([e.v, distLabel(e)].filter(Boolean).join(' · '))}</small></button></li>`;
+  const text = query.trim(), evOnly = filter === 'events' && !text;
+  const allP = evOnly ? [] : shownPlaces(), seenP = allP.filter(inView);
+  const allE = shownEvents(), seenE = allE.filter(inView);
+  const evs = evOnly ? (seenE.length ? seenE : allE).slice(0, 16) : !text && (filter === 'near' || ideaOf(filter)) ? seenE.slice(0, 3) : [];
+  const items = [...evs.map((e) => ({ k: 'e:' + e.id, e })), ...(seenP.length ? seenP : allP).slice().sort((x, y) => d2(x) - d2(y)).slice(0, 16).map((p) => ({ k: 'p:' + p.id, p }))];
+
+  let mine = thingOf(chosen);
+  if (chosenAuto || !mine || (map && !map.getBounds().contains([mine.lat, mine.lon]))) { chosen = items.length ? items[0].k : null; chosenAuto = true; mine = null; }
+  else if (!items.some((it) => it.k === chosen)) items.unshift(chosen[0] === 'p' ? { k: chosen, p: mine } : { k: chosen, e: mine });   // the pin you tapped, even if it is not among the nearest
+
+  const card = (it) => {
+    const on = it.k === chosen ? ' class="on"' : '';
+    if (it.e) {
+      const e = it.e;
+      return `<li data-k="${esc(it.k)}"${on}><button class="dcard ev" data-act="card" data-k="${esc(it.k)}">
+        <span class="top"><i class="tear"></i><span class="what">${esc(evWhen(e))}</span><span class="away">${esc(awayText(e))}</span></span>
+        <b>${esc(e.t)}</b><small>${esc([e.v, e.mine ? 'My plan' : (ECAT[catOf(e)] || ['Event'])[0]].filter(Boolean).join(' · '))}</small></button></li>`;
+    }
+    const p = it.p, st = openState(p), star = !!me.saved[p.id];
+    return `<li data-k="${esc(it.k)}"${on}><button class="dcard" style="--c:${p.g.color}" data-act="card" data-k="${esc(it.k)}">
+      <span class="top"><i class="dot"></i><span class="what">${esc(KIND[p.kind])}</span><span class="away">${esc(awayText(p))}</span></span>
+      <b>${esc(p.name)}</b><small>${st ? `<em class="${st.open ? (st.soon ? 'soon' : 'open') : 'shut'}">${esc(st.text)}</em> · ` : ''}${esc(cap(p.extra) || p.addr || (me.been[p.id] ? 'Been there' : p.g.title))}</small></button>
+      <button class="dstar${star ? ' on' : ''}" data-act="card-save" data-id="${esc(p.id)}" aria-pressed="${star}" aria-label="${star ? `Remove ${esc(p.name)} from saved` : `Save ${esc(p.name)}`}">${star ? '★' : '☆'}</button></li>`;
   };
-  let cards = '';
-  const evs = shownEvents();
-  if (filter === 'events' && !query) cards = evs.slice(0, 14).map(evCard).join('');
-  else {
-    if ((filter === 'near' || ideaOf(filter)) && !query) cards += evs.slice(0, 4).map(evCard).join('');
-    cards += shownPlaces().sort((a, b) => d2(a) - d2(b)).slice(0, 12).map((p) => `<li><button class="dcard" style="--c:${p.g.color}" data-act="place" data-id="${esc(p.id)}">
-      <span class="top">${esc(KIND[p.kind])}<span>${esc(distLabel(p))}</span></span><b>${esc(p.name)}</b>
-      <small>${esc(p.extra || p.addr || (me.been[p.id] ? 'Been there' : p.g.title))}</small></button></li>`).join('');
+  let cards = items.map(card).join(''), note = '';
+  if (items.length) {
+    const bits = [];
+    if (evOnly) bits.push(seenE.length ? `${plural(seenE.length, 'event')} on this map` : `${plural(allE.length, 'event')}, soonest first`);
+    else {
+      if (seenP.length) bits.push(plural(seenP.length, 'place'));
+      else if (allP.length) bits.push('nearest first');
+      if (evs.length) bits.push(`${plural(evs.length, 'event')} soon`);
+    }
+    note = bits.join(' · ');
   }
-  const text = query.trim();
+  deckKeys = items.map((it) => it.k);
   if (!cards && text.length >= 2) {                // nothing here by that name: maybe it is somewhere to go
     if (locFor !== text) searchLocs(text, () => { if (tab === 'map' && query.trim() === locFor) renderDeck(); });
-    cards = locHits.map((h, i) => `<li><button class="dcard" style="--c:var(--sun)" data-act="pick-loc" data-i="${i}">
-      <span class="top">Go to<span>${h.town ? 'city or ZIP' : 'county'}</span></span><b>${esc(locLabel(h))}</b><small>${esc(locSub(h))}</small></button></li>`).join('');
+    cards = locHits.map((h, i) => `<li><button class="dcard go" data-act="pick-loc" data-i="${i}">
+      <span class="top"><span class="what">Go to</span><span class="away">${h.town ? 'city or ZIP' : 'county'}</span></span><b>${esc(locLabel(h))}</b><small>${esc(locSub(h))}</small></button></li>`).join('');
+    if (cards) note = 'not here, but you can go there';
   }
-  $('#deck').innerHTML = cards || `<li class="dcard" style="--c:var(--line)"><b>${loadState === 'loading' ? 'Loading the map…' : loadState === 'failed' ? 'The map data did not load.' : text ? 'Nothing by that name.' : 'Nothing here.'}</b>
-    <small>${loadState === 'failed' ? 'Check your connection, then refresh in Settings.' : loadState === 'loading' ? '' : text ? 'Type a county, city or ZIP to go there.' : 'Try another filter or move the map.'}</small></li>`;
-  $('#deck').scrollLeft = 0;
+  deck.innerHTML = cards || `<li class="none"><div class="dcard"><b>${loadState === 'loading' ? 'Loading the map…' : loadState === 'failed' ? 'The map data did not load.' : text ? 'Nothing by that name.' : 'Nothing here.'}</b>
+    <small>${loadState === 'failed' ? 'Check your connection, then refresh in Settings.' : loadState === 'loading' ? '' : text ? 'Type a county, city or ZIP to go there.' : 'Try another filter or move the map.'}</small></div></li>`;
+  head.hidden = !note;
+  head.innerHTML = note ? `<span class="what"><b>${esc(filterName())}</b>${esc(note)}</span><span id="deckpos"></span>` : '';
+  deckTo(false); markChosen();
+}
+function deckTo(smooth) {            // bring the chosen card to the front of the row
+  const deck = $('#deck'), li = [...deck.children].find((x) => x.dataset.k && x.dataset.k === chosen);
+  const left = Math.max(0, Math.min(li ? li.offsetLeft - 14 : 0, deck.scrollWidth - deck.clientWidth));
+  deckAt = left;                     // where the row was put, so its own scrolling is not read as a swipe
+  if (smooth && deck.scrollTo) deck.scrollTo({ left, behavior: 'smooth' }); else deck.scrollLeft = left;
+  const i = deckKeys.indexOf(chosen);
+  if ($('#deckpos')) $('#deckpos').textContent = i >= 0 && deckKeys.length > 1 ? `${i + 1} of ${deckKeys.length}` : '';
+}
+function markChosen() {              // the chosen card's pin, ringed and named
+  if (selMarker) { selMarker.remove(); selMarker = null; }
+  const x = thingOf(chosen);
+  if (!map || !x || x.lat == null) return;
+  const ev = chosen[0] === 'e', name = ev ? x.t : x.name;
+  selMarker = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', iconSize: [0, 0],
+    html: `<div class="pin-sel${ev ? ' ev' : ''}" style="--c:${ev ? '#ffc94a' : x.g.color}"><span>${esc(name.length > 30 ? name.slice(0, 28) + '…' : name)}</span><i></i></div>` }), zIndexOffset: 900, keyboard: false })
+    .on('click', () => (ev ? eventSheet(x.id) : placeSheet(x.id))).addTo(map);
+}
+function choose(k, follow) {         // a card came to the front: light its pin, and bring it into view if it is off screen
+  chosen = k; chosenAuto = false;
+  for (const li of $('#deck').children) li.classList.toggle('on', li.dataset.k === k);
+  const i = deckKeys.indexOf(k);
+  if ($('#deckpos')) $('#deckpos').textContent = i >= 0 && deckKeys.length > 1 ? `${i + 1} of ${deckKeys.length}` : '';
+  markChosen();
+  if (follow) bringIntoView(thingOf(k));
+}
+function seenBox(side = 24) {                 // the part of the map you can see: the search bar and the cards cover its top and bottom
+  if (!map) return null;
+  const s = map.getSize();
+  return s.y < 420 ? map.getBounds() : L.latLngBounds(map.containerPointToLatLng([side, 126 + side / 2]), map.containerPointToLatLng([s.x - side, s.y - 176]));
+}
+function bringIntoView(x) {
+  if (!map || !x || x.lat == null || seenBox(84).contains([x.lat, x.lon])) return;   // room for the name above the pin
+  const s = map.getSize(), pt = map.latLngToContainerPoint([x.lat, x.lon]);
+  quiet = Date.now() + 1500;
+  map.panTo(map.containerPointToLatLng(pt.add([0, s.y < 420 ? 0 : 25])));
+}
+function pinTapped(k) { chosen = k; chosenAuto = false; renderDeck(); bringIntoView(thingOf(k)); }
+function deckScrolled() {
+  const deck = $('#deck');
+  if (!deckKeys.length || Math.abs(deck.scrollLeft - deckAt) < 3) return;
+  deckAt = -99;
+  let best = null, gap = Infinity;
+  for (const li of deck.children) { const g = Math.abs(li.offsetLeft - 14 - deck.scrollLeft); if (g < gap) { gap = g; best = li; } }
+  if (best && best.dataset.k && best.dataset.k !== chosen) choose(best.dataset.k, true);
 }
 function showMap() {
   renderChips();
   if (typeof L === 'undefined') { $('#deck').innerHTML = '<li class="dcard" style="--c:var(--line)"><b>The map could not load.</b><small>It needs a connection the first time.</small></li>'; return; }
   if (!map) {
-    canvas = L.canvas({ padding: 0.3 });
+    canvas = L.canvas({ padding: 0.3, tolerance: 7 });
     map = L.map('map', { zoomControl: false, attributionControl: true, preferCanvas: true, renderer: canvas });
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
     layer = L.layerGroup().addTo(map);
+    map.attributionControl.setPrefix(false);
     let t;
-    map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); renderDeck(); offerHere(); }, 120); });
+    map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); if (Date.now() < quiet) quiet = 0; else renderDeck(); offerHere(); }, 120); });   // a move the cards asked for leaves the cards alone
     const o = origin();
     map.setView([o.lat, o.lon], pos ? 16 : 14);
     mapFresh = false;
@@ -1174,17 +1323,18 @@ function drawMarkers() {
   const b = map.getBounds().pad(0.25), c = map.getCenter();
   let list = shownPlaces().filter((p) => b.contains([p.lat, p.lon]));
   if (list.length > 450) list = list.sort((x, y) => ((x.lat - c.lat) ** 2 + (x.lon - c.lng) ** 2) - ((y.lat - c.lat) ** 2 + (y.lon - c.lng) ** 2)).slice(0, 450);
+  const z = map.getZoom(), r = z >= 17 ? 8 : z >= 16 ? 7 : z >= 15 ? 6 : z >= 14 ? 5 : 4;     // smaller dots when a lot of county is on screen
   for (const p of list) {
     const been = me.been[p.id], star = me.saved[p.id];
-    L.circleMarker([p.lat, p.lon], { renderer: canvas, radius: star ? 9 : 7, color: been && !star ? '#ffc94a' : '#fff', weight: star ? 3.5 : been ? 2.5 : 1.5,
-      fillColor: p.g.color, fillOpacity: 0.92 }).on('click', () => placeSheet(p.id)).addTo(layer);
+    L.circleMarker([p.lat, p.lon], { renderer: canvas, radius: star ? r + 2 : r, color: been && !star ? '#ffc94a' : '#fff', weight: star ? 3 : been ? 2.5 : r < 6 ? 1 : 1.5,
+      fillColor: p.g.color, fillOpacity: 0.92 }).on('click', () => pinTapped('p:' + p.id)).addTo(layer);
   }
   const spots = new Map();
   for (const e of shownEvents()) { const k = `${e.lat.toFixed(4)},${e.lon.toFixed(4)}`; if (!spots.has(k)) spots.set(k, []); spots.get(k).push(e); }
   for (const evs of spots.values()) {
     const mine = evs.some((e) => e.mine);
     L.marker([evs[0].lat, evs[0].lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev${mine ? ' mine' : ''}"><span>${evs.length > 1 ? evs.length : mine ? '★' : '•'}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 500 })
-      .on('click', () => (evs.length === 1 ? eventSheet(evs[0].id) : venueSheet(evs))).addTo(layer);
+      .on('click', () => (evs.length === 1 ? pinTapped('e:' + evs[0].id) : venueSheet(evs))).addTo(layer);
   }
   for (const pl of me.plans) {                     // the later stops of your own plans, numbered
     if (!pl.mine || !pl.stops || pl.stops.length < 2 || withTimes(pl).E < now()) continue;
@@ -1211,7 +1361,7 @@ function placeSheet(id) {
   openSheet(`<div class="sh-kind" style="--c:${p.g.color}">${esc(KIND[p.kind])} · ${esc(p.g.title)}</div>
     <div class="sh-text">${esc(p.name)}</div>
     <div class="sh-meta">${p.extra ? `<span>${esc(p.extra)}</span>` : ''}${p.addr ? `<span><b>${esc(p.addr)}</b></span>` : ''}
-      ${p.hours ? `<span>Hours: ${esc(p.hours)}</span>` : ''}${distLabel(p) ? `<span>${esc(distLabel(p))} from you</span>` : ''}
+      ${openState(p) ? `<span><b style="color:var(--${openState(p).open && !openState(p).soon ? 'ok' : 'warn'})">${esc(openState(p).text)}</b></span>` : ''}${p.hours ? `<span>Hours: ${esc(p.hours)}</span>` : ''}${awayText(p) ? `<span>${esc(awayText(p))}${/walk|here/.test(awayText(p)) ? '' : ' from you'}</span>` : ''}
       ${me.been[id] ? `<span>Been there ${esc(me.been[id])}</span>` : ''}</div>
     <div class="btns">
       <a class="primary slim" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=w&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Directions</a>
@@ -1408,7 +1558,14 @@ const ACTIONS = {
     stampNear(); moveMe(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16));
     if (packFor(p) !== pack || (!pack && loadedFor !== liveKey(p))) loadData(true);
   },
-  filter: (el) => { filter = el.dataset.k; resetSearch(); renderChips(); drawMarkers(); renderDeck(); },
+  filter: (el) => { filter = el.dataset.k; resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck(); },
+  card: (el) => { const k = el.dataset.k; if (k !== chosen) { choose(k, false); deckTo(true); } if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); },
+  'card-save': (el) => {
+    const id = el.dataset.id;
+    if (me.saved[id]) delete me.saved[id]; else me.saved[id] = 1;
+    save(); toast(me.saved[id] ? 'Saved. It is under Mine.' : 'Removed from saved');
+    chosen = 'p:' + id; chosenAuto = false; renderChips(); drawMarkers(); renderDeck();
+  },
   place: (el) => placeSheet(el.dataset.id),
   event: (el) => eventSheet(el.dataset.id),
   range: (el) => { range = el.dataset.k; eshow = 80; render(); },
@@ -1418,11 +1575,11 @@ const ACTIONS = {
     const k = el.dataset.kind, o = pos || origin();
     const best = places.filter((p) => p.kind === k).sort((a, b) => metersBetween(o, a) - metersBetween(o, b))[0];
     if (!best) return toast('None on the map here.');
-    filter = best.g.id; resetSearch(); focus = best; tab = 'map'; render(); placeSheet(best.id);
+    filter = best.g.id; resetSearch(); focus = best; chosen = 'p:' + best.id; chosenAuto = false; tab = 'map'; render(); placeSheet(best.id);
   },
-  'show-on-map': (el) => { const p = byId.get(el.dataset.id); if (!p) return; if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); } focus = p; tab = 'map'; closeSheet(); render(); },
-  'show-event': (el) => { const e = findEvent(el.dataset.id); if (!e) return; filter = 'events'; resetSearch(); focus = e; tab = 'map'; closeSheet(); render(); },
-  'save-place': (el) => { const id = el.dataset.id; if (me.saved[id]) delete me.saved[id]; else me.saved[id] = 1; save(); placeSheet(id); if (tab === 'map') { renderChips(); drawMarkers(); } else render(); },
+  'show-on-map': (el) => { const p = byId.get(el.dataset.id); if (!p) return; if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); } focus = p; chosen = 'p:' + p.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
+  'show-event': (el) => { const e = findEvent(el.dataset.id); if (!e) return; filter = 'events'; resetSearch(); focus = e; chosen = 'e:' + e.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
+  'save-place': (el) => { const id = el.dataset.id; if (me.saved[id]) delete me.saved[id]; else me.saved[id] = 1; save(); placeSheet(id); if (tab === 'map') { renderChips(); drawMarkers(); renderDeck(); } else render(); },
   been: (el) => { const id = el.dataset.id; if (me.been[id]) delete me.been[id]; else me.been[id] = dayKey(); save(); placeSheet(id); if (tab === 'map') drawMarkers(); else render(); },
   keep: (el) => {
     const id = el.dataset.id, i = me.plans.findIndex((p) => p.id === id);
@@ -1493,7 +1650,7 @@ let typing;
 document.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.id === 'pq') searchLocs(t.value, showLocHits);
-  else if (t.id === 'search') { clearTimeout(typing); typing = setTimeout(() => { query = t.value; renderChips(); drawMarkers(); renderDeck(); }, 180); }
+  else if (t.id === 'search') { clearTimeout(typing); typing = setTimeout(() => { query = t.value; chosenAuto = true; renderChips(); drawMarkers(); renderDeck(); }, 180); }
   else if (t.id === 'eq') { clearTimeout(typing); typing = setTimeout(() => { eq = t.value; eshow = 80; render(); const n = $('#eq'); if (n) { n.focus(); try { n.setSelectionRange(eq.length, eq.length); } catch { /* some browsers refuse on search fields */ } } }, 250); }
   else if (t.id === 'pnote') { const id = t.dataset.id; if (t.value.trim()) me.notes[id] = t.value; else delete me.notes[id]; save(); }
   else if (t.id === 'mwhere') { $('#mpid').value = ''; $('#msugg').innerHTML = suggest(t.value).map((p) => `<button type="button" data-act="pick-place" data-id="${esc(p.id)}">${esc(p.name)} <small>${esc(KIND[p.kind])}${distLabel(p) ? ' · ' + esc(distLabel(p)) : ''}</small></button>`).join(''); }
@@ -1507,6 +1664,9 @@ document.addEventListener('change', (ev) => {
 });
 
 // ------------------------------------------------------------------ start
+addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('keys'); });
+addEventListener('pointerdown', () => document.body.classList.remove('keys'));
+$('#deck').addEventListener('scroll', () => { clearTimeout(deckTimer); deckTimer = setTimeout(deckScrolled, 110); }, { passive: true });
 function readInvite() {
   const m = /^#m=(.+)$/.exec(location.hash);
   if (!m || !me.town) return;
