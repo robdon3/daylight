@@ -320,6 +320,7 @@ def build_events(places):
     today = dt.date.today()
     until = (today + dt.timedelta(days=HORIZON_DAYS)).isoformat()
     events, report = [], []
+    last = [e for e in ((read('events.json') or {}).get('events') or []) if e.get('s', '')[:10] >= today.isoformat()]
     for src in SOURCES:
         try:
             got = [e for e in src['fetch'](until) if e.get('t') and e.get('s') and e['s'][:10] >= today.isoformat()]
@@ -329,8 +330,10 @@ def build_events(places):
             report.append({'id': src['id'], 'name': src['name'], 'url': src['url'], 'n': len(got), 'ok': True, **({'live': src['live']} if src.get('live') else {})})
             print(f"  {src['name']}: {len(got)}")
         except Exception as e:  # noqa: BLE001
-            report.append({'id': src['id'], 'name': src['name'], 'url': src['url'], 'n': 0, 'ok': False, **({'live': src['live']} if src.get('live') else {})})
-            print(f"  {src['name']}: FAILED ({e})")
+            kept = [x for x in last if x.get('src') == src['id']]      # the source is down: keep what it listed last time, not nothing
+            events += kept
+            report.append({'id': src['id'], 'name': src['name'], 'url': src['url'], 'n': len(kept), 'ok': False, **({'live': src['live']} if src.get('live') else {})})
+            print(f"  {src['name']}: FAILED ({e}); kept {len(kept)} from last time")
     locate_events(events, places)
     seen, out = set(), []
     for e in sorted(events, key=lambda e: (e['s'], e['t'])):

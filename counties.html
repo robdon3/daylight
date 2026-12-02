@@ -52,8 +52,8 @@
 <main><div class="wrap">
   <h2>What every county has today, with nothing to set up</h2>
   <ul>
-    <li><b>A map of the county's places</b> in nine groups, from parks and libraries to government offices, clinics and transit, read from OpenStreetMap.</li>
-    <li><b>A daily paper</b> assembled each morning on the resident's phone: the National Weather Service forecast and any active warnings, air quality, sunrise and sunset, the county's main river gauge, federal disaster declarations, and headlines from the local, regional and statewide newsrooms that publish a list a phone can read.</li>
+    <li><b>A map of places</b> around the resident, or around any spot in the county they pick, in nine groups, from parks and libraries to government offices, clinics and transit, read from OpenStreetMap.</li>
+    <li><b>A daily paper</b> assembled on the resident's phone each time it is opened: the National Weather Service forecast and any active warnings, air quality, sunrise and sunset, the county's main river gauge, federal disaster declarations, and headlines from the local, regional and statewide newsrooms that publish a list a phone can read.</li>
     <li><b>A guide</b> to getting things done: the official county website, the county's towns, schools, libraries, hospitals and newsrooms, voting, motor vehicles, benefits, 211, 911 and 988.</li>
     <li><b>Ideas and plans:</b> what to do tonight, with kids, for free or on a rainy day; plans with several stops that residents share by link.</li>
   </ul>
@@ -61,19 +61,19 @@
   <h2>What a county adds to make it official</h2>
   <p>A county edition is a small set of plain files, called a pack. The <a href="./?c=51013">Arlington County, Virginia edition</a> shows what a pack adds:</p>
   <div class="two">
-    <div class="card"><p><b>Your calendars.</b> Library programs, school events, parks and recreation, board and commission meetings, in one list and pinned on the map. Refreshed every hour.</p></div>
+    <div class="card"><p><b>Your calendars.</b> Library programs, school events, parks and recreation, board and commission meetings, in one list and pinned on the map. Refreshed several times a day.</p></div>
     <div class="card"><p><b>Your news.</b> Press releases and the local newsrooms you choose, as numbered items on the front page, each one linking to the original.</p></div>
-    <div class="card"><p><b>Your services.</b> Report a problem, pay a bill, permits, trash and recycling, meetings, in the words residents use, each with a "nearest office" button.</p></div>
-    <div class="card"><p><b>Your warnings on top.</b> An active weather alert takes the top line of every screen. Local notices can use the same line.</p></div>
+    <div class="card"><p><b>Your services.</b> Report a problem, pay a bill, permits, trash and recycling, meetings, in the words residents use, with a "Nearest" button where the map has that kind of office.</p></div>
+    <div class="card"><p><b>Your warnings on top.</b> An active National Weather Service alert takes the top line of every screen.</p></div>
   </div>
 
   <h2>Why it suits a government</h2>
   <ul>
-    <li><b>Nothing about residents is collected.</b> There are no accounts, no ads and no tracking. A resident's plans, notes and saved places stay on their own phone, because there is no Daylight server to send them to.</li>
+    <li><b>Daylight collects nothing about residents.</b> There are no accounts, no ads and no tracking, and no Daylight server. A resident's plans, notes and saved places stay on their own phone. To show weather, the map and county borders, the app asks public services for data; its Privacy section lists each one and exactly what it receives.</li>
     <li><b>No app store.</b> Residents open a link or scan a code, and can add it to their Home Screen. Updates arrive on their own.</li>
-    <li><b>Small.</b> About one megabyte on a phone. Each new area or edition replaces the last, so it does not grow.</li>
-    <li><b>Built for everyone.</b> Labeled controls, keyboard and screen-reader support, readable contrast, and text that zooms. It is built toward WCAG 2.1 AA and has not yet had an independent audit.</li>
-    <li><b>Every line is sourced.</b> Each item names where it came from and opens the original. Nothing is written by Daylight.</li>
+    <li><b>Small.</b> One to two megabytes on a phone. It keeps the last area of the map, the last paper and the last few counties opened.</li>
+    <li><b>Built for everyone.</b> Labeled controls, keyboard access, readable contrast and text that zooms. It is built toward WCAG 2.1 AA and has had an internal review, not an independent audit. One known gap: individual places are reached through the list beside the map, not through the map itself.</li>
+    <li><b>Every news item is sourced.</b> Each one names where it came from and opens the original. Daylight writes no news; its own words are labels and short cues such as "Cold out: dress for it."</li>
     <li><b>Nothing to host.</b> The whole service is static files. A county's pack can be read, checked and kept by the county.</li>
   </ul>
 
@@ -81,7 +81,7 @@
   <ul>
     <li>The county lists its public feeds: calendars, news, service pages.</li>
     <li>They are written into a pack: a handful of small files described in the <a href="https://github.com/robdon3/daylight/blob/main/docs/county-pack.md">pack format</a>.</li>
-    <li>A scheduled job re-reads the calendars every hour. Residents see changes the next time they open the app.</li>
+    <li>A scheduled job re-reads the calendars several times a day. Residents see changes the next time they open the app.</li>
   </ul>
 
   <p class="fine">Daylight is an independent project. It is not affiliated with Arlington County or any other government, and the automatic editions are not official publications of the counties they describe.</p>

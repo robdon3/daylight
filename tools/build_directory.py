@@ -9,7 +9,7 @@ data/newsrooms.json; those give every county some real headlines even when nothi
 
 Standard library only.  python3 tools/build_directory.py [--cache DIR] [--only-newsrooms] [--limit-probes N]
 """
-import argparse, concurrent.futures as cf, datetime as dt, hashlib, html, json, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, concurrent.futures as cf, datetime as dt, hashlib, html, json, math, pathlib, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 UA = 'Mozilla/5.0 (compatible; county-directory-build/1.0)'
@@ -155,7 +155,9 @@ def gather(cache):
             rows = json.loads(part.read_text()) if part and part.exists() else sparql('''SELECT ?item ?label ?site ?n ?loc WHERE { ?item wdt:P31 wd:%s; wdt:P17 wd:Q30; wdt:P856 ?site; wikibase:sitelinks ?n; rdfs:label ?label. FILTER(LANG(?label) = "en")
               OPTIONAL { ?item wdt:P159|wdt:P291|wdt:P131|wdt:P276 ?loc } FILTER NOT EXISTS { ?item wdt:P576 ?gone } FILTER NOT EXISTS { ?item wdt:P2669 ?stopped } }''' % t)
             if rows is None: log(f'  gave up on {t}'); FAILED.append(t); continue
-            if part and not part.exists(): part.write_text(json.dumps(rows)); time.sleep(4)
+            fresh_rows = not (part and part.exists())
+            if part and fresh_rows: part.write_text(json.dumps(rows))
+            if fresh_rows: time.sleep(4)          # be gentle with the query service, cache or no cache
             for r in rows:
                 site = clean_site(r['site']['value'])
                 if not site: continue
@@ -248,19 +250,34 @@ def fetch_events(job):
     """The next month of one calendar, boiled down to what the app shows. A phone would have to download the full feed (often half a megabyte); this keeps a few hundred bytes an event."""
     base, cat, until = job
     prefix = hashlib.sha1(base.encode()).hexdigest()[:7] + '-'
-    q = urllib.parse.urlencode({'per_page': 50, 'page': 1, 'start_date': 'now', 'end_date': until + ' 23:59:59'})
-    j = None
-    for wait in (45, 90):                      # these feeds are big and some sites are slow: one patient second try
-        try:
-            req = urllib.request.Request(f'{base}/wp-json/tribe/events/v1/events?{q}', headers={'User-Agent': UA, 'Accept': 'application/json'})
-            with urllib.request.urlopen(req, timeout=wait) as r: j = json.loads(r.read(6_000_000).decode('utf-8', 'replace'))
+    today = dt.date.today()
+    rows = []
+    for page in (1, 2, 3):                         # up to 150 events: a busy calendar fills one page in two days
+        q = urllib.parse.urlencode({'per_page': 50, 'page': page, 'start_date': 'now', 'end_date': until + ' 23:59:59'})
+        j = None
+        for wait in (45, 90):                      # these feeds are big and some sites are slow: one patient second try
+            try:
+                req = urllib.request.Request(f'{base}/wp-json/tribe/events/v1/events?{q}', headers={'User-Agent': UA, 'Accept': 'application/json'})
+                with urllib.request.urlopen(req, timeout=wait) as r: j = json.loads(r.read(6_000_000).decode('utf-8', 'replace'))
+                break
+            except Exception:
+                time.sleep(2)
+        if not isinstance(j, dict):
+            if page == 1: return None              # the calendar could not be read at all
             break
-        except Exception:
-            time.sleep(2)
-    if j is None: return None
-    out = []
-    for r in (j.get('events') or []) if isinstance(j, dict) else []:
+        rows += j.get('events') or []
         try:
+            if page >= int(j.get('total_pages') or 1): break
+        except (TypeError, ValueError):
+            break
+    out = []
+    for r in rows:
+        try:
+            try:                                   # a show that opened years ago and runs for years is not "what's on this week"
+                d0 = dt.date.fromisoformat(str(r['start_date'])[:10]); d1 = dt.date.fromisoformat(str(r.get('end_date') or r['start_date'])[:10])
+            except ValueError:
+                continue
+            if d1 < today or (d0 < today - dt.timedelta(days=2) and (d1 - d0).days > 14): continue
             v = r.get('venue') if isinstance(r.get('venue'), dict) else {}
             ev = {'id': prefix + str(r['id']), 't': text(r.get('title'), 110), 's': str(r['start_date']).replace(' ', 'T')[:16], 'u': r.get('url'), 'c': cat, 'src': prefix[:-1]}
             if not ev['t'] or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d', ev['s']) or not str(ev['u']).startswith('https://'): continue
@@ -275,7 +292,7 @@ def fetch_events(job):
             if d: ev['d'] = d
             try:
                 la, lo = float(v.get('geo_lat')), float(v.get('geo_lng'))
-                if (la or lo) and 17 < la < 72 and -180 < lo < -64: ev['lat'], ev['lon'] = round(la, 5), round(lo, 5)
+                if (la or lo) and 17 < la < 72 and -180 < lo < -64 and not (abs(la - 37.0902) < 0.001 and abs(lo + 95.7129) < 0.001): ev['lat'], ev['lon'] = round(la, 5), round(lo, 5)      # not the map-service placeholder for "somewhere in the United States"
             except (TypeError, ValueError):
                 pass
             out.append(ev)
@@ -303,21 +320,38 @@ def write_calendars(county_cals, events_of, today):
     """data/cal/<FIPS>.json: what is on in the next month, from the calendars found for that county."""
     out = ROOT / 'data/cal'
     out.mkdir(parents=True, exist_ok=True)
-    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
+    asked = {base for cals in county_cals.values() for _, base, _ in cals}
+    down = sum(1 for b in asked if events_of.get(b) is None)
+    if asked and down > 0.4 * len(asked):          # the runner is being refused, not the calendars emptying: change nothing
+        log(f'{down} of {len(asked)} calendars could not be read; leaving the event files as they are'); return False
+    where = {r[0]: (r[2], r[3]) for r in json.loads((ROOT / 'data/us-counties.json').read_text())['counties']}
+    def near(fp, e):                               # a pin belongs within about 150 km of its county
+        if fp not in where or 'lat' not in e: return True
+        la, lo = where[fp]
+        return ((e['lat'] - la) * 111) ** 2 + ((e['lon'] - lo) * 111 * math.cos(math.radians(la))) ** 2 < 150 ** 2
+    now = dt.datetime.now(dt.timezone.utc)
+    stamp = now.strftime('%Y-%m-%dT%H:%MZ')
     keep, total = set(), 0
     for fp, cals in sorted(county_cals.items()):
         sources, events, seen = [], [], set()
         f = out / f'{fp}.json'
-        if f.exists() and any(events_of.get(base) is None for _, base, _ in cals): keep.add(f.name); continue      # a site was down: keep last time's list
+        if f.exists() and any(events_of.get(base) is None for _, base, _ in cals):      # a site was down: keep last time's list, for a while
+            try: age = (now - dt.datetime.strptime(json.loads(f.read_text())['at'].rstrip('Z'), '%Y-%m-%dT%H:%M').replace(tzinfo=dt.timezone.utc)).days
+            except Exception: age = 99
+            if age <= 10: keep.add(f.name); continue
         for name, base, cat in cals:
             got = events_of.get(base)
             if not got: continue
             sources.append({'id': got[0]['src'], 'name': name, 'url': base, 'n': len(got)})
             for e in got:
-                if e['id'] not in seen: seen.add(e['id']); events.append(e)
+                if e['id'] not in seen: seen.add(e['id']); events.append(e if near(fp, e) else {k: v for k, v in e.items() if k not in ('lat', 'lon')})
         if not events: continue
         events.sort(key=lambda e: e['s'])
-        doc = {'v': 1, 'at': stamp, 'sources': sources, 'events': events[:70]}
+        per_day, spread = {}, []                   # a very busy calendar must not spend the whole list on two days
+        for e in events:
+            per_day[e['s'][:10]] = per_day.get(e['s'][:10], 0) + 1
+            if per_day[e['s'][:10]] <= 12: spread.append(e)
+        doc = {'v': 1, 'at': stamp, 'sources': sources, 'events': spread[:120]}
         old = json.loads(f.read_text()) if f.exists() else None
         if not old or old.get('sources') != doc['sources'] or old.get('events') != doc['events']:      # the time alone is not a change worth a commit
             f.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')) + '\n')
@@ -326,6 +360,7 @@ def write_calendars(county_cals, events_of, today):
         for old in out.glob('*.json'):
             if old.name not in keep: old.unlink()
     log(f'wrote calendars for {len(keep)} counties, {total} events')
+    return True
 
 
 def events_only(today):
@@ -336,7 +371,7 @@ def events_only(today):
         if cals: county_cals[f.stem] = cals
     until = (today + dt.timedelta(days=30)).isoformat()
     jobs = list({c[1]: (c[1], c[2], until) for cals in county_cals.values() for c in cals}.values())
-    write_calendars(county_cals, fetch_all_events(jobs, None, today), today)
+    if not write_calendars(county_cals, fetch_all_events(jobs, None, today), today): sys.exit(1)
 
 
 def probe_cals(bases, cache):
@@ -449,6 +484,7 @@ def main():
     before = len(list(out.glob('[0-9]*.json')))
     docs, with_feed = {}, 0
     for fp, groups in sorted(by_county.items()):
+        if fp not in where: continue                 # codes that are no longer counties (old Connecticut counties, metro areas)
         feeds, seen = [], set()
         def is_local(it): return fp in it.get('local', ())
         def add(name, site, kind, tv=False):
@@ -466,7 +502,7 @@ def main():
         links = {}
         for b, n in KEEP.items():
             rows = sorted(groups.get(b, []), key=lambda it: (base_of(it['site']) not in readable, b == 'news' and not is_local(it), -it['n']))      # the ones we can read first, then the local ones
-            if b == 'news': rows = [it for it in rows if is_local(it)]      # listing a site under "Local news" vouches for it, so the same rule applies
+            if b == 'news': rows = [it for it in rows if is_local(it) and not OTHER_LANGUAGE.search(it['name'] + ' ' + it['site'])]      # listing a site under "Local news" vouches for it, so the same rule applies
             seen_names, picked = set(), []
             for it in rows:
                 if it['name'].lower() in seen_names: continue
@@ -482,21 +518,28 @@ def main():
         if not links and not feeds and not found: continue
         docs[f'{fp}.json'] = {'v': 1, 'links': links, 'feeds': feeds[:8], 'cals': found[:5]}
         with_feed += bool(feeds)
-    if len(docs) < 0.7 * before:                      # a bad day at a source must not empty the directory
-        log(f'only {len(docs)} counties this time against {before} on file; leaving the directory as it is'); sys.exit(1)
+    def count(key): return sum(1 for f in out.glob('[0-9]*.json') if json.loads(f.read_text()).get(key))
+    had_feeds, had_cals = count('feeds'), count('cals')
+    now_feeds, now_cals = sum(1 for d in docs.values() if d['feeds']), sum(1 for d in docs.values() if d['cals'])
+    # a bad day must not thin the directory: fewer counties, or sites refusing this machine so that feeds or calendars vanish
+    if len(docs) < 0.7 * before or now_feeds < 0.7 * had_feeds or now_cals < 0.7 * had_cals:
+        log(f'{len(docs)} counties, {now_feeds} with feeds, {now_cals} with calendars, against {before}, {had_feeds}, {had_cals} on file; leaving everything as it is'); sys.exit(1)
+    county_cals = {name[:5]: doc['cals'] for name, doc in docs.items() if doc.get('cals')}
+    until = (today + dt.timedelta(days=30)).isoformat()
+    jobs = list({c[1]: (c[1], c[2], until) for cals in county_cals.values() for c in cals}.values())
+    events_of = fetch_all_events(jobs, cache, today)
+    for doc in docs.values():                        # a calendar with nothing coming up is not worth a request from the phone
+        doc['cals'] = [c for c in doc['cals'] if events_of.get(c[1]) is None or events_of.get(c[1])]
     keep = set(docs)
     for name, doc in docs.items():
         f = out / name
         text = json.dumps(doc, ensure_ascii=False, separators=(',', ':')) + '\n'
         if not f.exists() or f.read_text() != text: f.write_text(text)       # untouched files stay out of the commit
     for old in out.glob('*.json'):
-        if old.name not in keep and old.name != 'index.json': old.unlink()
-    county_cals = {name[:5]: doc['cals'] for name, doc in docs.items() if doc.get('cals')}
-    until = (today + dt.timedelta(days=30)).isoformat()
-    jobs = list({c[1]: (c[1], c[2], until) for cals in county_cals.values() for c in cals}.values())
-    write_calendars(county_cals, fetch_all_events(jobs, cache, today), today)
-    (out / 'index.json').write_text(json.dumps({'v': 1, 'counties': sorted(k[:5] for k in keep)}, separators=(',', ':')) + '\n')
+        if old.name not in keep: old.unlink()
+    ok = write_calendars({name[:5]: doc['cals'] for name, doc in docs.items() if doc.get('cals')}, events_of, today)
     log(f'wrote {len(keep)} county directories; {with_feed} have at least one readable local feed')
+    if not ok: sys.exit(1)
 
 
 if __name__ == '__main__':

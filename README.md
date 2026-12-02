@@ -62,7 +62,7 @@ back to the front, and every five minutes while it stays open.
 |---|---|---|
 | The paper (news, forecast, alerts, river, tides) | Re-read when older than 30 minutes | Straight from each source, by the phone |
 | School and community events | Re-read when older than 30 minutes | Straight from each calendar, by the phone |
-| Library events | Re-read every hour | A scheduled job on GitHub (`.github/workflows/refresh-data.yml`), because the library's calendar only answers servers |
+| Library events | Several times a day (the job is scheduled hourly; GitHub runs it when it has capacity, about every 9 hours on average so far) | A scheduled job on GitHub (`.github/workflows/refresh-data.yml`), because the library's calendar only answers servers |
 | Bikeshare docks | Live when you open a dock | Capital Bikeshare's open feed |
 | Places on the map | Rebuilt every Monday | The same scheduled job |
 | Each county's directory of newsrooms and links | Rebuilt every Sunday | A second scheduled job (`.github/workflows/refresh-directory.yml`) |
@@ -97,19 +97,27 @@ Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10
 
 ## Privacy
 
-There is no Daylight server. Circles, plans, notes, saved places, shortcuts and stamps live only in the browser's storage.
-The app keeps about one megabyte on the phone; each new area or edition replaces the one before.
+There is no Daylight server and no tracking. Circles, plans, notes, saved places, shortcuts and visits live only in the
+browser's storage. The app keeps one to two megabytes on the phone: itself, the last area of the map, the last paper
+and the last few counties opened.
 
-| Goes out | To | What is sent |
+To show anything, the app asks other services for data. Each one sees the phone's internet address, plus:
+
+| What | Service | What is sent |
 |---|---|---|
-| Weather | Open-Meteo | Your position rounded to about half a mile |
+| Weather, air quality | Open-Meteo | Your position rounded to about half a mile, or the place you picked |
+| Forecast, alerts, earthquakes | National Weather Service, USGS | The same half-mile position |
+| Which county you are in | National Weather Service | Your position rounded to about a block |
+| Nearby places, outside Arlington | Overpass servers for OpenStreetMap (four volunteer-run mirrors) | Your position rounded to about a block |
 | Map tiles | OpenStreetMap | The map squares you look at |
-| County borders (can be turned off in Settings) | U.S. Census Bureau's boundary service | The edges of the map view you are looking at |
-| Nearby places, outside a covered county | Overpass (OpenStreetMap) | Your position rounded to about a block |
-| The paper | National Weather Service, Open-Meteo, USGS, NOAA, FEMA, bible-api.com, and the newsrooms in `paper.json` | The county's center point, never your own position |
+| County borders (can be turned off in Settings) | U.S. Census Bureau's boundary service | The edges of the map view |
+| Place names, when you use your location or update the map to a new area | OpenStreetMap Nominatim | That spot rounded to about half a mile |
 | Finding a place | Open-Meteo geocoding | The county, city or ZIP you typed |
-| County facts | Wikidata | The county's code |
-| Hand-offs and shortcuts | The service you tap | Only what is in the link: your town's name |
+| News | The newsrooms listed for the county in `data/dir`, `data/newsrooms.json` or `paper.json` | The county's name as a search word, and this site's address |
+| County facts, river, tides, disasters, verse | Wikidata, USGS, NOAA, FEMA, bible-api.com | The county's code, or a gauge or station number |
+| Bikeshare docks, when you open one | Lyft's public feed | Nothing beyond the request |
+| The map software | unpkg.com (pinned to the published file by its checksum) | Nothing beyond the request |
+| Hand-off links and shortcuts | The site you tap | What is in the link: your town's name, or for the forecast link a half-mile position |
 
 Daylight is not affiliated with Arlington County or any organization it links to. Check the organizer's page before
 you go: times change.

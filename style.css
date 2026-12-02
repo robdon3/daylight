@@ -1,6 +1,6 @@
 :root {
   --bg: #0e1220; --card: #181d30; --ink: #ece6d8; --mute: #9296aa; --line: #2a304a;
-  --sun: #ffc94a; --sun-ink: #2b1d00; --ok: #58c27d; --warn: #ff8a6a;
+  --sun: #ffc94a; --sun-ink: #2b1d00; --sun-text: #ffc94a; --ok: #58c27d; --warn: #ff8a6a;
   --body: #ff7a59; --bonds: #f0679e; --money: #4cc38a; --work: #5b9cf5; --social: #b388f5;
   --sky: linear-gradient(#0b1026, #1a2145 70%, #232b55);
   --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
@@ -9,7 +9,7 @@
 }
 :root[data-theme="light"] {
   --bg: #f5efe2; --card: #fffaf0; --ink: #221e16; --mute: #675f52; --line: #e2d8c3;
-  --sun: #e09600; --ok: #2f9e5b; --warn: #c9502e;
+  --sun: #e09600; --sun-text: #8a5a00; --ok: #1c7440; --warn: #b04220;      /* --sun-text: the accent where it is text or a thin line, dark enough to read on cream */
   --body: #e4572e; --bonds: #d6457a; --money: #2f9e5b; --work: #3b7dd8; --social: #8a52d9;
 }
 :root[data-phase="dawn"] { --sky: linear-gradient(#27356b, #8a5a8c 45%, #f08a5d 78%, #ffd59e); }
@@ -206,12 +206,6 @@ label.lab { display: block; font: 700 11px var(--sans); letter-spacing: .1em; te
 .welcome .err { color: #ffe1a8; font-weight: 600; min-height: 1.4em; margin-top: 12px; }
 .welcome .fine { font-size: 12.5px; opacity: .85; margin-top: auto; padding-top: 24px; }
 
-.primary { display: block; width: 100%; padding: 15px; border-radius: 14px; background: var(--sun); color: var(--sun-ink);
-  font-weight: 700; font-size: 17px; text-align: center; }
-.primary:active { filter: brightness(.92); }
-.ghost { display: block; width: 100%; padding: 13px; border-radius: 14px; border: 1px solid var(--line); color: var(--ink);
-  font-weight: 600; text-align: center; margin-top: 8px; background: transparent; text-decoration: none; }
-.ghost.danger { color: var(--warn); }
 .ghost:disabled { opacity: .45; }
 
 /* ------------------------------------------------------------------ sheet */
@@ -521,3 +515,48 @@ h2.sec.lead { font-size: 14px; margin-top: 30px; }
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: .01s !important; animation-iteration-count: 1 !important; transition: none !important; } }
+
+/* ------------------------------------------------------------------ after review: contrast, targets, motion, screen readers */
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[tabindex="-1"]:focus { outline: none; }
+[role="button"] { cursor: pointer; }
+#sheet ul.fine { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 5px; }
+#sheet ul.fine b { color: var(--ink); font-weight: 600; }
+
+/* white text needs a darker sky behind it; the lower, lighter part of the full header takes dark text instead */
+:root:not([data-phase="night"]) #sky { background: linear-gradient(rgba(10,16,48,.5) calc(var(--safe-t) + 20px), rgba(10,16,48,0) calc(var(--safe-t) + 78px)), var(--sky); }
+:root:not([data-phase="night"]) #sky.compact { background: linear-gradient(rgba(10,16,48,.5), rgba(10,16,48,.5)), var(--sky); }
+:root:not([data-phase="night"]) :is(.sky-msg, .sky-sub) { color: #0e1a33; text-shadow: none; }
+:root:not([data-phase="night"]) #sky svg text { fill: #0e1a33; }
+
+/* the accent as text, and words that carry meaning by color */
+.dayhead, .dblock.on .dname, #tabs button.on, .dstar.on, .ghost.on { color: var(--sun-text); }
+.ghost.on { border-color: var(--sun-text); }
+:focus-visible { outline-color: var(--sun-text); }
+.sh-kind, .row .tag { color: color-mix(in srgb, var(--c, var(--mute)) 55%, var(--ink)); }
+.ftile.none, .row.off, .pday.skip { opacity: .72; }
+#tabs button.dot.alert::after { content: "!"; width: 15px; height: 15px; top: 0; left: calc(50% + 7px); color: #fff; font: 800 10px/11px var(--sans); text-align: center; }      /* a warning is a mark, not just a color */
+
+/* things people tap often are easy to hit */
+.gear { height: 44px; margin-top: -12px; margin-bottom: -12px; }
+@media (min-width: 541px) { .gear { width: 44px; } }
+.chip, .pill, .dopt, .near { min-height: 40px; }
+.near { padding-top: 8px; padding-bottom: 8px; }
+.pkinds .pill { min-height: 40px; }
+.chip.all.pin { min-width: 44px; justify-content: center; }
+.sh-x { width: 44px; height: 44px; }
+.ftile b { overflow-wrap: anywhere; }
+
+/* messages: readable when long, and still shown when motion is turned down */
+#toast { white-space: normal; text-align: center; width: max-content; max-width: min(92vw, 420px); border-radius: 18px; }
+#locate { bottom: 182px; }
+#mapwrap .leaflet-bottom .leaflet-control-zoom { margin: 0 12px 82px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+#mapwrap .leaflet-control-zoom a { background: var(--card); color: var(--ink); border-bottom-color: var(--line); width: 44px; height: 40px; line-height: 40px; }
+@media (min-width: 700px), (min-width: 540px) and (orientation: landscape) {
+  #deck li, #deck li.none { flex: none; max-width: none; }
+  .paper .loading { column-span: all; }
+  #locate { bottom: 28px; }
+  #mapwrap .leaflet-bottom .leaflet-control-zoom { margin: 0 12px 86px 0; }
+  @media (max-height: 520px) { #deck { padding-bottom: calc(10px + var(--safe-b)); } #locate { bottom: 22px; } .gear { height: 36px; margin-top: -8px; margin-bottom: -8px; } }
+}
+@media (prefers-reduced-motion: reduce) { #toast { animation: none !important; } }

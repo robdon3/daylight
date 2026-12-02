@@ -44,5 +44,5 @@ and a link, never the full article.
 
 ## Keeping it fresh
 
-`.github/workflows/refresh-data.yml` rebuilds events every hour and places every Monday, and commits only when a source
+`.github/workflows/refresh-data.yml` rebuilds events several times a day (it is scheduled hourly; GitHub runs it when it has capacity) and places every Monday, and commits only when a source
 changed. Nothing else needs to run.

@@ -29,9 +29,13 @@ jobs:
       - name: Build
         run: |
           if [ "${{ github.event.schedule }}" = "37 9 * * 3" ] || [ "${{ inputs.events_only }}" = "true" ]; then
-            python3 tools/build_directory.py --only-events || echo "The calendars were not all read; keeping what is on file."
+            python3 tools/build_directory.py --only-events || FAILED=1
           else
-            python3 tools/build_directory.py || echo "The build did not finish cleanly; keeping what is on file."
+            python3 tools/build_directory.py || FAILED=1
+          fi
+          if [ -n "$FAILED" ]; then      # a build that did not finish must not publish a half-made data set
+            echo "The build did not finish cleanly; discarding its output."
+            git checkout -- data && git clean -fdq data
           fi
       - name: Commit if anything changed
         run: |
@@ -40,5 +44,8 @@ jobs:
           git add data/dir data/cal data/newsrooms.json
           if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
           git commit -m "Refresh county directory"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          for try in 1 2 3 4; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep $((try * 20))
+          done
+          echo "Could not push after four tries."; exit 1

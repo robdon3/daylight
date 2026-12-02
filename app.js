@@ -73,6 +73,8 @@ const pad = (n) => String(n).padStart(2, '0');
 const wideQ = matchMedia('(min-width: 700px), (min-width: 540px) and (orientation: landscape)');
 const wide = () => wideQ.matches;
 const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');      // no gliding for people who asked for less motion
+const glide = () => (calm.matches ? 'auto' : 'smooth');
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;      // opened from the Home Screen: no address bar, no reload button, no back button
 // An install made before version 25 draws under the status bar; iOS lays that page out shorter than the screen (style.css, --lift).
 // A newer install starts below the status bar and needs none of it. The safe-area inset at the top tells the two apart.
@@ -101,7 +103,8 @@ const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
 function readJSON(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
-function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } }
+function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }      // false: storage is full or blocked
+function dropKey(k) { try { localStorage.removeItem(k); } catch { /* blocked */ } }
 async function fetchJSON(url, opts = {}, timeout = 12000) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
@@ -150,7 +153,7 @@ function weekHours(text) {
     const week = DAYS.map(() => []), D = '(?:Mo|Tu|We|Th|Fr|Sa|Su)', T = '\\d{1,2}:\\d{2}';
     const rule = new RegExp(`^(${D}(?:\\s*[-,]\\s*${D})*)?\\s*((?:${T}\\s*-\\s*${T}\\s*,?\\s*)+|off|closed)$`, 'i');
     const parts = s.replace(/(\d|off|closed)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/gi, '$1 & ').split(/\s*([;&])\s*/);
-    let ok = true;
+    let ok = true, shut = false;        // shut: the hours say, in so many words, that it is closed
     for (let i = 0; i < parts.length && ok; i += 2) {
       const part = parts[i].trim(), adds = parts[i - 1] === '&';
       if (!part || /^PH\b/i.test(part)) continue;
@@ -162,13 +165,14 @@ function weekHours(text) {
         const [a, b] = bit.trim().split(/\s*-\s*/).map((x) => DAYS.findIndex((d) => d.toLowerCase() === x.toLowerCase()));
         if (b == null) days.add(a); else for (let d = a; ; d = (d + 1) % 7) { days.add(d); if (d === b) break; }
       }
+      if (/^(off|closed)$/i.test(m[2])) shut = true;
       const spans = /^(off|closed)$/i.test(m[2]) ? [] : m[2].split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
         const [a, b] = x.split('-').map((t) => { const [h, mm] = t.trim().split(':').map(Number); return h * 60 + mm; });
         return [a, b <= a ? b + 1440 : b];
       });
       for (const d of days) week[d] = adds ? week[d].concat(spans) : spans.slice();
     }
-    if (ok && week.some((d) => d.length)) out = week.map((d) => d.sort((a, b) => a[0] - b[0]));
+    if (ok && (shut || week.some((d) => d.length))) out = week.map((d) => d.sort((a, b) => a[0] - b[0]));
   }
   hoursSeen.set(text, out);
   return out;
@@ -201,14 +205,18 @@ let me = (() => {
   if (old && old.town) { n.town = old.town; n.useLocation = !!old.useLocation; n.carry = Object.keys(old.discovered || {}).map((k) => k.split('|')[1]); }
   return n;
 })();
-const save = () => writeJSON(K_ME, me);
+let saveWarned = false;
+const save = () => { if (!writeJSON(K_ME, me) && !saveWarned) { saveWarned = true; toast('Could not save. This browser\'s storage is full or blocked.'); } };
 let pos = null;                         // where you are right now {lat, lon, acc}; kept in memory only
 let wx = readJSON(K_WEATHER);
 let tab = 'guide';                 // the app opens on the Guide: what fits right now, before the map
 let pack = null, guide = null, eventsMeta = null, paperCfg = null, loadState = 'idle', loadedFor = '';
 let places = [], byId = new Map(), placeByName = new Map(), events = [];
 const origin = () => (!me.away && pos) || me.town || { lat: PACKS[0].center[0], lon: PACKS[0].center[1] };
-const packFor = (o) => PACKS.find((p) => o.lat > p.bbox[0] - 0.02 && o.lat < p.bbox[2] + 0.02 && o.lon > p.bbox[1] - 0.02 && o.lon < p.bbox[3] + 0.02) || null;
+function packFor(o) {              // the pack whose box holds this spot, unless this exact spot is known to be in another county (the box overlaps its neighbors)
+  const p = PACKS.find((x) => o.lat > x.bbox[0] - 0.02 && o.lat < x.bbox[2] + 0.02 && o.lon > x.bbox[1] - 0.02 && o.lon < x.bbox[3] + 0.02) || null;
+  return p && me.county && me.county.fips !== p.fips && me.county.key === placeKey(o) ? null : p;
+}
 
 // ------------------------------------------------------------------ the real world
 function sunTimes(lat, lon, d) {   // NOAA equations. {rise:null,set:null} in polar day or night
@@ -315,9 +323,9 @@ function overpass(q, timeout) {   // ask one map server; if it is slow or down, 
     next();
   });
 }
-async function liveRows(o) {       // no pack here: read what's within about two miles from OpenStreetMap
+async function liveRows(o, fresh) {  // no pack here: read what's within about two miles from OpenStreetMap
   const c = readJSON(K_LIVE);
-  if (c && c.v === 2 && km(c.lat, c.lon, o.lat, o.lon) < 1.5 && Date.now() - c.at < 14 * 864e5) return c.rows;
+  if (!fresh && c && c.v === 2 && km(c.lat, c.lon, o.lat, o.lon) < 1.5 && Date.now() - c.at < 14 * 864e5) return c.rows;
   let rows = [];
   for (const reach of [3500, 12000]) {             // towns fill up within two miles; the countryside needs a wider circle
   const a = `(around:${reach},${o.lat.toFixed(3)},${o.lon.toFixed(3)})`;
@@ -355,12 +363,13 @@ async function liveRows(o) {       // no pack here: read what's within about two
 }
 const liveKey = (o) => `live:${o.lat.toFixed(2)},${o.lon.toFixed(2)}`;
 let loadJob = null, browse = null, liveSpot = null;   // browse: a spot you panned to and asked to load
-function loadData(force) {         // one load at a time; picks the pack for where you are
+let loadKey = '', loadAgain = false, loadOk = true;
+function loadData(force, fresh) {  // one load at a time; picks the pack for where you are. fresh: do not settle for the saved copy
   const o = browse || origin(), p = browse ? null : packFor(o);
   const key = p ? p.id : liveKey(o);
-  if (loadJob) return loadJob;
+  if (loadJob) { if (key !== loadKey) loadAgain = true; return loadJob; }      // you moved on while this was loading: load again when it ends
   if (!force && key === loadedFor && places.length) return Promise.resolve();
-  loadState = 'loading';
+  loadState = 'loading'; loadKey = key;
   loadJob = (async () => {
     try {
       if (p) {
@@ -377,12 +386,14 @@ function loadData(force) {         // one load at a time; picks the pack for whe
         if (!same) eventsMeta = null;
         const who = browse ? null : resolveCounty().then(() => { newsrooms(); if ($('#sheet').hidden && !typingNow()) render(); printPaper().then(() => { markTabs(); }); return countyDir(); });
         let rows;
-        try { rows = await liveRows(o); } finally { if (who) who.then(autoCalendars).catch(() => {}); }      // even if the map servers are down, the calendar is ours to read
+        try { rows = await liveRows(o, fresh); } finally { if (who) who.then(autoCalendars).catch(() => {}); }      // even if the map servers are down, the calendar is ours to read
         setPlaces(rows); if (!same) setEvents([]); liveSpot = { lat: o.lat, lon: o.lon };
       }
-      loadedFor = key; loadState = 'ready'; liveAt = 0;
-    } catch (e) { loadState = places.length ? 'ready' : 'failed'; }
-    loadJob = null; mapFresh = !browse; render(); refreshLive();
+      loadedFor = key; loadState = 'ready'; liveAt = 0; loadOk = true;
+    } catch (e) { loadState = places.length ? 'ready' : 'failed'; loadOk = false; }
+    loadJob = null;
+    if (loadAgain) { loadAgain = false; return loadData(true); }
+    mapFresh = !browse; render(); refreshLive();
   })();
   return loadJob;
 }
@@ -421,7 +432,7 @@ function icsFor(e) {
 const b64 = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 const stopLabel = (st) => [st.at != null ? hm(st.at) : '', st.w || '', st.n].filter(Boolean).join(' · ');      // "12:30 PM · Lunch · the place"
-const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [stopLabel(x), x.lat, x.lon]) }))}`;
+const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, e: e.e || '', v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [stopLabel(x), x.lat, x.lon]) }))}`;
 
 // ------------------------------------------------------------------ sky
 const STARS = [[22, 18], [58, 44], [96, 12], [131, 58], [170, 26], [205, 8], [238, 49], [272, 20], [301, 62], [333, 30], [362, 12], [78, 78], [318, 88], [190, 70]];
@@ -455,7 +466,7 @@ function renderSky() {
   root.dataset.theme = up ? 'light' : 'dark';
   root.dataset.phase = phase;
   root.dataset.wx = wx && (wx.code >= 3 || wx.rough) ? 'grey' : 'clear';
-  const top = { night: '#0b1026', dawn: '#27356b', dusk: '#25275c', day: root.dataset.wx === 'grey' ? '#5d7186' : '#2f8fdf' }[phase];
+  const top = { night: '#0b1026', dawn: '#19234e', dusk: '#181c46', day: root.dataset.wx === 'grey' ? '#34415b' : '#1c5088' }[phase];      // the top of the sky as drawn, under the scrim that keeps white text readable
   $('meta[name="theme-color"]').setAttribute('content', top); tintBar(top);
   let art = '';
   if (rise) {
@@ -483,7 +494,7 @@ function renderSky() {
   const temp = wx && !full ? `<span class="sky-wx" title="${esc(wx.text)}" aria-label="${wx.temp} degrees, ${esc(wx.text)}">${wx.temp}°</span>` : '';
   el.innerHTML = `
     <div class="sky-top"><span class="wordmark">DAYLIGHT</span>
-      <span class="sky-date${alert ? ' alert' : ''}"${alert ? ' data-act="tab" data-tab="paper"' : ''}>${line}</span>${temp}
+      <span class="sky-date${alert ? ' alert' : ''}"${alert ? ' role="button" tabindex="0" data-act="tab" data-tab="paper"' : ''}>${line}</span>${temp}
       ${installed ? `<button class="gear" data-act="reload" aria-label="Reload Daylight"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>` : ''}
       <button class="gear" data-act="settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
@@ -501,7 +512,7 @@ function viewWelcome() {
     <h1>DAYLIGHT</h1>
     <p class="tag">A companion for where you live.</p>
     <ul class="steps">
-      <li>Every park, club, library and office near you, on one map.</li>
+      <li>Parks, clubs, libraries and offices near you, on one map.</li>
       <li>What's happening this week, from the calendars that publish it.</li>
       <li>A plain guide to getting things done in your county.</li>
       <li>Your circles, your plans, the places you've been.</li>
@@ -509,8 +520,8 @@ function viewWelcome() {
     <button class="primary" data-act="ob-locate">Use my location</button>
     <div class="or">or find any county, city or ZIP in the United States</div>
     <form data-form="where"><input id="pq" type="search" aria-label="County, city or ZIP code" placeholder="Loudoun County, Austin, 60614…" autocomplete="off" enterkeyhint="search"><button>Go</button></form>
-    <div class="sugg" id="pres" aria-live="polite"></div>
-    <div class="err" id="ob-err"></div>
+    <div class="sugg" id="pres"></div>
+    <div class="err" id="ob-err" role="alert"></div>
     <p class="fine">No account. What you save stays in this browser. Your location is used on this device to sort what's near you.</p>
   </div></div>`;
 }
@@ -520,7 +531,7 @@ function eventRow(e) {
   return `<li><button class="row${e.off ? ' off' : ''}" style="--c:${color}" data-act="event" data-id="${esc(e.id)}">
     <span class="when"><b>${e.ad ? 'All day' : esc(clock(e.S))}</b>${esc(e.S.toLocaleDateString([], { weekday: 'short' }))}</span>
     <span class="main"><b>${esc(e.t)}</b><small>${esc(sub || e.who || e.g || '')}</small></span>
-    <span class="tag">${esc(label)}${planFor(e.id) && !e.mine ? ' ★' : ''}</span></button></li>`;
+    <span class="tag">${esc(label)}${planFor(e.id) && !e.mine ? ' ★<span class="sr"> in my plans</span>' : ''}</span></button></li>`;
 }
 function placeRow(p) {
   const sub = [KIND[p.kind], p.extra || p.addr, distLabel(p)].filter(Boolean).join(' · ');
@@ -533,28 +544,28 @@ function viewEvents() {
   const list = allEvents().filter((e) => inRange(e, rangeOf(range)) && (ecat === 'all' || catOf(e) === ecat || (ecat === 'mine' && planFor(e.id)))
     && (!q || `${e.t} ${e.v || ''} ${e.g || ''} ${e.who || ''}`.toLowerCase().includes(q)));
   const pills = [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['weekend', 'Weekend'], ['week', '7 days'], ['all', 'All']]
-    .map(([k, l]) => `<button class="pill${range === k ? ' on' : ''}" data-act="range" data-k="${k}">${l}</button>`).join('');
+    .map(([k, l]) => `<button class="pill${range === k ? ' on' : ''}" data-act="range" data-k="${k}" aria-pressed="${range === k}">${l}</button>`).join('');
   const cats = [['all', 'Everything'], ['library', 'Library'], ['schools', 'Schools'], ['community', 'Community'], ['mine', 'My plans']]
-    .map(([k, l]) => `<button class="pill soft${ecat === k ? ' on' : ''}" data-act="ecat" data-k="${k}">${l}</button>`).join('');
+    .map(([k, l]) => `<button class="pill soft${ecat === k ? ' on' : ''}" data-act="ecat" data-k="${k}" aria-pressed="${ecat === k}">${l}</button>`).join('');
   let body = '', day = '';
   for (const e of list.slice(0, eshow)) {
     const d = e.S < t ? t : e.S, k = dayKey(d);
-    if (k !== day) { if (day) body += '</ul>'; day = k; body += `<div class="dayhead">${esc(d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}</div><ul class="rows">`; }
+    if (k !== day) { if (day) body += '</ul>'; day = k; body += `<h3 class="dayhead">${esc(d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}</h3><ul class="rows">`; }
     body += eventRow(e);
   }
   if (day) body += '</ul>';
   if (list.length > eshow) body += `<button class="ghost" data-act="more-events">Show more (${list.length - eshow} left)</button>`;
-  if (!list.length) body = `<p class="empty">${loadState === 'loading' ? 'Loading the calendars…' : !eventsMeta ? `No calendar in ${esc(hereName())} publishes a list a phone can read yet. Your own plans show here, and the links below search the big event sites.` : 'Nothing listed for this window. Try a wider one.'}</p>`;
+  if (!list.length) body = `<p class="empty">${loadState === 'loading' ? 'Loading the calendars…' : !eventsMeta ? `No event calendars are available for ${esc(hereName())} yet. Your own plans show here. The links below search other event sites.` : 'No events in this period. Try a longer one.'}</p>`;
   const src = eventsMeta ? `<h2 class="sec">Where this comes from</h2>
     <p class="fine">${eventsMeta.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a> (${s.ok ? s.n : 'not reachable'}${s.liveAt ? ', live at ' + esc(clock(new Date(s.liveAt))) : ''})`).join(', ')}.
     ${eventsMeta.sources.some((s) => s.liveAt) ? 'Calendars marked live were read by your phone just now; the others were last read' : 'Last read'} ${esc(new Date(eventsMeta.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.
-    Always check the organizer's page before you go. <span class="ev" data-act="refresh" style="text-decoration:underline;cursor:pointer">Refresh now</span></p>` : '';
+    Always check the organizer's page before you go. <span class="ev" role="button" tabindex="0" data-act="refresh" style="text-decoration:underline;cursor:pointer">Refresh now</span></p>` : '';
   const cals = (guide || countyGuide()).calendars || [];
   const more = cals.length ? `<h2 class="sec">More calendars <span>open on their own sites</span></h2><ul class="rows">${cals.map(linkRow).join('')}</ul>` : '';
   return `<div class="split"><aside class="side"><button class="primary slim" data-act="meetup">Make a plan</button>
-    <input class="field" style="margin-top:10px" type="search" id="eq" placeholder="Search what's happening" value="${esc(eq)}" autocomplete="off">
+    <input class="field" style="margin-top:10px" type="search" id="eq" aria-label="Search events" placeholder="Search what's happening" value="${esc(eq)}" autocomplete="off">
     <div class="pills">${pills}</div><div class="pills">${cats}</div></aside><div class="main-col">
-    <h2 class="sec">${esc(plural(list.length, 'thing'))} <span>${esc({ today: 'rest of today', tomorrow: 'tomorrow', weekend: 'this weekend', week: 'next 7 days', all: 'next two months' }[range])}</span></h2>
+    <h2 class="sec">${esc(plural(list.length, 'event'))} <span>${esc({ today: 'rest of today', tomorrow: 'tomorrow', weekend: 'this weekend', week: 'next 7 days', all: 'next two months' }[range])}</span></h2>
     ${body}${src}${more}</div></div>`;
 }
 function linkRow(i) {
@@ -575,11 +586,11 @@ function viewGuide() {
     ${day || (loadState === 'loading' ? '<p style="margin-top:12px">Finding what is near you…</p>' : '')}
     ${plan.length ? '<button class="ghost" data-act="plan-day" style="margin-top:12px">Plan my day</button>' : ''}
     ${quick ? `<p style="margin-top:14px">Nearest to you:</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
-  const next = today.length ? `<h2 class="sec">Next up today <span data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
+  const next = today.length ? `<h2 class="sec">Next up today <span role="button" tabindex="0" aria-label="All of today's events" data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
   const g = guide || countyGuide();
   const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
   const hand = handoffs();
-  const more = hand.length ? `<h2 class="sec lead">Hand it off</h2><p class="fine" style="margin:-4px 2px 2px">Each of these opens another service with ${esc(cityName())} filled in. Daylight has no ties to them and passes nothing else along.</p>${hand.map(block).join('')}` : '';
+  const more = hand.length ? `<h2 class="sec lead">Other services</h2><p class="fine" style="margin:-4px 2px 2px">These links open other sites, most with ${esc(cityName())} already filled in. Daylight is not affiliated with them.</p>${hand.map(block).join('')}` : '';
   const foot = `<p class="fine" style="margin-top:18px">${g.auto ? `${esc(g.name)} has not set up its own guide here yet. ${g.listed ? 'The local listings come from Wikidata, a public directory anyone can correct; the rest are national services.' : 'This one is built from national services.'}` : `Links go to the official pages of ${esc(g.name)} and the organizations named.`} Daylight is not affiliated with any of them.</p>`;
   return `<h2 class="sec">Right now</h2>${nowCard}${next}${g.sections.map(block).join('')}${more}${foot}`;
 }
@@ -589,7 +600,7 @@ function viewMine() {
   const count = (c) => c.people.split(',').filter((x) => x.trim()).length;
   const circles = me.circles.length ? `<ul class="rows">${me.circles.map((c) => `<li><button class="row" style="--c:#8a52d9" data-act="circle" data-id="${esc(c.id)}">
       <span class="main"><b>${esc(c.name)}</b><small>${esc([c.people ? (count(c) === 1 ? '1 person' : `${count(c)} people`) : '', c.spot, c.when].filter(Boolean).join(' · ') || 'Add people, a usual spot and a usual time')}</small></span>
-      <span class="go">›</span></button></li>`).join('')}</ul>` : '<p class="empty">A circle is a group you want to keep seeing: the running friends, the book club, the neighbors.</p>';
+      <span class="go">›</span></button></li>`).join('')}</ul>` : '<p class="empty">A circle is a group you meet regularly: running friends, a book club, neighbors.</p>';
   const saved = places.filter((p) => me.saved[p.id]);
   if (pos) saved.sort((a, b) => metersBetween(pos, a) - metersBetween(pos, b));
   const been = GROUPS.map(([id, title, color]) => {
@@ -604,7 +615,7 @@ function viewMine() {
     <h2 class="sec">Saved places <span>${saved.length || ''}</span></h2>
     ${saved.length ? `<ul class="rows">${saved.map(placeRow).join('')}</ul>` : '<p class="empty">Tap any place on the map and save it.</p>'}
     <h2 class="sec">Where I've been <span>${plural(places.filter((p) => me.been[p.id]).length, 'place')}</span></h2>
-    ${been ? `<div class="stats">${been}</div>` : '<p class="empty">Places you stand at while Daylight is open get stamped here.</p>'}
+    ${been ? `<div class="stats">${been}</div>` : '<p class="empty">Places you visit with location on are listed here.</p>'}
     <h2 class="sec">My shortcuts</h2>
     ${(me.links || []).length ? `<ul class="rows">${me.links.map((l) => `<li><div class="row" style="--c:var(--line)">
       <a class="main" href="${esc(l.u)}" target="_blank" rel="noopener" style="text-decoration:none"><b>${esc(l.t)}</b><small>${esc(l.u.replace(/^https?:\/\/(www\.)?/, ''))}</small></a>
@@ -614,7 +625,14 @@ function viewMine() {
     <ul class="rows"><li><a class="row" style="--c:var(--sun)" href="game/"><span class="main"><b>The daily five</b><small style="white-space:normal">The original Daylight game: five small missions a day.</small></span><span class="go">›</span></a></li></ul>
     <button class="ghost" data-act="settings">Settings and privacy</button>`;
 }
-function render() {
+const TAB_NAME = { guide: 'Guide', map: 'Explore', paper: 'Paper', events: 'Happening', mine: 'Mine' };
+function render() {                 // draw the current tab; whatever had focus keeps it
+  const fk = focusKey($('#app'));
+  draw();
+  document.title = me.town ? `${TAB_NAME[tab]} · Daylight` : 'Daylight';
+  if (fk && lost()) refocus($('#app'), fk);
+}
+function draw() {
   const ob = !me.town;
   $('#app').classList.toggle('onboarding', ob);
   renderSky();
@@ -625,7 +643,7 @@ function render() {
   if (ob) { if (!$('#pq')) { $('#view').innerHTML = viewWelcome(); loadCounties().catch(() => {}); } return; }
   if (onMap) return showMap();
   const keep = $('#view').dataset.tab === tab ? $('#view').scrollTop : 0;
-  $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine()}</div>`;
+  $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? '' : `<h1 class="sr">${TAB_NAME[tab]}</h1>`}${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine()}</div>`;
   $('#view').dataset.tab = tab;
   $('#view').scrollTop = keep;
 }
@@ -674,12 +692,13 @@ async function resolveCounty() {                   // which county is this place
   let c = null;
   try {
     await loadCounties();
-    const pt = await fetchJSON(`https://api.weather.gov/points/${o.lat.toFixed(4)},${o.lon.toFixed(4)}`, {}, 9000);
+    const pt = await fetchJSON(`https://api.weather.gov/points/${o.lat.toFixed(3)},${o.lon.toFixed(3)}`, {}, 9000);      // about a block: enough to tell which side of a county line
     const m = /([A-Z]{2})C(\d{3})$/.exec(pt.properties.county || '');
     const sf = m && Object.keys(countyIndex.states).find((k) => countyIndex.states[k][0] === m[1]);
     c = sf ? countyByFips(sf + m[2]) : null;
   } catch { /* outside the United States, or offline */ }
   if (!c && countyIndex) c = nearestCounty(o);
+  if (placeKey(origin()) !== key) return me.county;      // you moved on while this was being asked
   me.county = c ? { ...c, key } : null;
   save();
   if (c) countyFacts();
@@ -758,15 +777,16 @@ function placePicker() {
     <p class="fine">Any county, city or ZIP code in the United States.</p>
     <form data-form="where"><label class="lab" for="pq">Place</label>
       <input class="field" id="pq" type="search" placeholder="Loudoun County, Austin, 60614…" autocomplete="off" enterkeyhint="search"></form>
-    <div class="sugg" id="pres" aria-live="polite"></div>
+    <div class="sugg" id="pres"></div>
     <button class="ghost" data-act="ob-locate">Use my location</button>
-    <div class="fine" id="ob-err" style="min-height:1.4em;margin-top:6px"></div>`);
+    <div class="fine" id="ob-err" role="alert" style="min-height:1.4em;margin-top:6px"></div>`);
   setTimeout(() => { const el = $('#pq'); if (el) el.focus(); }, 60);
 }
 function showLocHits() {
   const el = $('#pres');
   if (el) el.innerHTML = locHits.map((h, i) => `<button type="button" data-act="pick-loc" data-i="${i}"><b>${esc(locLabel(h))}</b> <small>${esc(locSub(h))}</small></button>`).join('')
     || (locFor.length >= 3 ? '<p class="fine">Nothing by that name yet. Try the county name, or a ZIP code.</p>' : '');
+  if (el && locFor.length >= 3) announce(locHits.length ? `${plural(locHits.length, 'place')} found` : 'Nothing by that name yet');      // the count, not every row on every keystroke
 }
 
 // what a county gets with no pack at all: built from its name, its state and public national services
@@ -797,7 +817,7 @@ function countyGuide() {
     { t: 'Safety', items: [
       { t: 'Emergency: call 911', u: 'tel:911' },
       { t: 'Crisis line: call or text 988', u: 'tel:988' },
-      { t: 'Forecast and warnings', d: 'The National Weather Service page for this spot.', u: `https://forecast.weather.gov/MapClick.php?lat=${o.lat.toFixed(3)}&lon=${o.lon.toFixed(3)}` },
+      { t: 'Forecast and warnings', d: 'The National Weather Service page for this spot.', u: `https://forecast.weather.gov/MapClick.php?lat=${o.lat.toFixed(2)}&lon=${o.lon.toFixed(2)}` },
       { t: 'Get ready for emergencies', d: 'Ready.gov checklists.', u: 'https://www.ready.gov/' }] },
   ].filter(Boolean), calendars: city && st ? [
     { t: `Eventbrite: ${city}`, d: 'Ticketed and free public events.', u: `https://www.eventbrite.com/d/${st}--${encodeURIComponent(city.toLowerCase().replace(/[^a-z0-9]+/g, '-'))}/events/` },
@@ -850,12 +870,12 @@ const IDEAS = [
   ['dinner', 'Dinner', '#e4572e', ['restaurant', 'fastfood', 'bar'], null, (p) => mealFit(p, 'dinner')],
   ['coffee', 'Coffee', '#8a5a2b', ['cafe', 'bakery', 'fastfood', 'restaurant'], null, (p) => (p.kind === 'cafe' ? !onlyOther(p, COFFEE) : COFFEE.test(`${p.name} ${p.extra || ''}`.replace(/\bcaf[eé]\b/gi, ' ')))],      // a restaurant called "Cafe" is not a coffee shop
   ['drinks', 'Drinks', '#8a52d9', ['bar', 'restaurant'], null, (p) => p.kind === 'bar' || DRINKS.test(`${p.name} ${p.extra || ''}`.replace(NOT_A_BAR, ' '))],
-  ['dessert', 'Dessert', '#d6457a', ['icecream', 'bakery', 'cafe', 'fastfood'], null, (p) => p.kind === 'icecream' || p.kind === 'bakery' || SWEET.test(`${p.name} ${p.extra || ''}`)],
+  ['dessert', 'Dessert', '#d6457a', ['icecream', 'bakery', 'cafe', 'fastfood'], null, (p) => p.kind === 'icecream' || p.kind === 'bakery' || SWEET.test(`${p.name} ${p.extra || ''}`.replace(/(crab|rice|fish|potato|johnny|hot) ?cakes?/gi, ' '))],      // a crab cake is not dessert
 ];
-const COFFEE = /coffee|espresso|roaster|\bcaf[eé]\b|starbucks|dunkin|peet'?s/i;
+const COFFEE = /coffee|espresso|roastery|\bcaf[eé]\b|starbucks|dunkin|peet'?s/i;
 const DRINKS = /\b(bar|pub|tavern|taproom|brewery|brewing|brewpub|gastropub|saloon|lounge|cocktails?|wine|beer garden|biergarten|cantina|distillery)\b/i;
 const NOT_A_BAR = /bar[- ]?b[- ]?q(ue)?|(burger|salad|sushi|juice|noodle|taco|poke|snack|coffee|espresso|candy|dessert|bagel|sandwich|pizza|ramen|smoothie|tea|milk|oxygen|nail) bar/gi;
-const SWEET = /ice cream|gelato|frozen yogurt|froyo|dessert|donut|doughnut|cookie|cupcake|cake|pastry|chocolate|candy|bubble tea|boba|crepe|creamery|\bpie\b|sweets?\b/i;
+const SWEET = /ice cream|gelato|frozen yogurt|froyo|dessert|donut|doughnut|cookie|cupcake|cheesecake|\bcakes?\b|cakery|pastry|chocolate|\bcand(y(?!['’]s)|ies)\b|bubble tea|boba|crepe|creamery|\bpie\b|sweets?\b/i;
 const onlyOther = (p, re) => { const what = (p.extra || '').split(',').map((x) => x.trim()).filter(Boolean); return what.length > 0 && !re.test(`${p.name} ${p.extra}`) && what.every((x) => SNACK.test(x)); };   // a cafe that is really a juice or bubble tea counter
 const ideaOf = (k) => IDEAS.find((i) => i[0] === k);
 
@@ -864,8 +884,11 @@ const MEALS = { breakfast: [390, 630], lunch: [660, 870], dinner: [1020, 1290] }
 const MORNING = /breakfast|brunch|bagel|donut|doughnut|pancake|waffle|diner|coffee|bakery|pastry|crepe|biscuit/i;
 const SNACK = /^(coffee( shop)?|tea|bubble tea|juice|smoothie|donut|doughnut|ice cream|frozen yogurt|dessert|cookie|pretzel|candy|açaí|pastry|cake|chocolate)$/i;
 const mealOver = (meal) => { const t = now(); return meal !== 'dinner' && t.getHours() * 60 + t.getMinutes() >= MEALS[meal][1]; };      // today's is done: think about tomorrow's. A late dinner is still tonight's
+let planPlus = null;                 // set while "Plan my day" is choosing: 0 today, 1 tomorrow
 function mealFit(p, meal) {
-  const [a, b] = MEALS[meal], t = now(), day = ((t.getDay() + 6) % 7 + (mealOver(meal) ? 1 : 0)) % 7;
+  const [a, b] = MEALS[meal], t = now();
+  const plus = planPlus != null ? planPlus : meal === 'dinner' && t.getHours() < 4 ? -1 : mealOver(meal) ? 1 : 0;      // before 4 AM, dinner still means last night's
+  const day = ((t.getDay() + 6) % 7 + plus + 7) % 7;
   const week = p.hours ? weekHours(p.hours) : null;
   const open = week ? week[day].some(([s, e]) => s <= (meal === 'breakfast' ? 540 : b - 45) && e >= a + 45) : null;       // null: the hours are not on the map. Breakfast means open by 9
   if (open === false) return false;
@@ -907,26 +930,29 @@ function openAt(p, min, plus = 0) {              // is this place open at that t
   const week = p.hours ? weekHours(p.hours) : null;
   if (!week) return null;
   const d = ((now().getDay() + 6) % 7 + plus) % 7;
-  return week[d].some(([a, b]) => min >= a && min + 30 <= b) || week[(d + 6) % 7].some(([, b]) => b > 1440 && min + 30 <= b - 1440);
+  return week[d].some(([a, b]) => min >= a && (min + 30 <= b || b >= 1440)) || week[(d + 6) % 7].some(([, b]) => b > 1440 && min + 30 <= b - 1440);
 }
 function draftDay(plus) {
   const t = now(), m = t.getHours() * 60 + t.getMinutes(), air = wx && wx.rough ? 'rainy' : 'outside';
-  const parts = DAY.filter(([, , b]) => plus || m < b - 20).map(([name, , b, keys]) => ({ name, use: true, k: 0, i: 0, keys: keys.map((k) => (k === 'air' ? air : k)),
+  const parts = DAY.filter(([, , b]) => plus || m < b - 20).map(([name, , b, keys]) => ({ name, use: true, k: 0, pid: null, keys: keys.map((k) => (k === 'air' ? air : k)),
     at: plus || m < DAY_AT[name] ? DAY_AT[name] : Math.min(b - 15, Math.ceil((m + 10) / 15) * 15) }));      // the part you are in starts from now
-  dayDraft = { plus, parts };
+  dayDraft = { plus, parts, made: Date.now() };
   if (!parts.length && !plus) draftDay(1);       // today is over: plan tomorrow
 }
 function dayCands(part) {                         // places for one part of the day: your saved ones first, then nearest
   const o = origin();
-  return placesOf(part.keys[part.k]).filter((p) => openAt(p, part.at, dayDraft.plus) !== false)
+  let list;
+  planPlus = dayDraft.plus;
+  try { list = placesOf(part.keys[part.k]); } finally { planPlus = null; }
+  return list.filter((p) => openAt(p, part.at, dayDraft.plus) !== false)
     .sort((a, b) => (!!me.saved[b.id] - !!me.saved[a.id]) || metersBetween(o, a) - metersBetween(o, b)).slice(0, 12);
 }
 function daySheet() {
   if (!dayDraft) draftDay(0);
   const d = dayDraft, used = new Set(), keep = $('#sheet').hidden ? 0 : $('#sheet').scrollTop;
   const rows = d.parts.map((part, idx) => {
-    const cands = dayCands(part).filter((p) => !used.has(p.id)), p = cands.length ? cands[part.i % cands.length] : null;
-    part.pick = p ? p.id : null;
+    const cands = dayCands(part).filter((p) => !used.has(p.id)), p = cands.find((x) => x.id === part.pid) || cands[0] || null;
+    part.pid = part.pick = p ? p.id : null;
     if (p && part.use) used.add(p.id);
     const label = filterMeta(part.keys[part.k])[1], st = p ? openAt(p, part.at, d.plus) : null;
     const kinds = part.keys.length > 1 ? `<div class="pkinds">${part.keys.map((k, j) => `<button class="pill${j === part.k ? ' on' : ''}" data-act="day-kind" data-i="${idx}" data-j="${j}" aria-pressed="${j === part.k}">${esc(filterMeta(k)[1])}</button>`).join('')}</div>` : '';
@@ -938,7 +964,7 @@ function daySheet() {
   });
   const n = d.parts.filter((x) => x.use && x.pick).length;
   openSheet(`<h3>Plan my day</h3>
-    <div class="pkinds" style="margin:0 0 10px"><button class="pill${d.plus ? '' : ' on'}" data-act="day-when" data-plus="0">Today</button><button class="pill${d.plus ? ' on' : ''}" data-act="day-when" data-plus="1">Tomorrow</button></div>
+    <div class="pkinds" style="margin:0 0 10px"><button class="pill${d.plus ? '' : ' on'}" data-act="day-when" data-plus="0" aria-pressed="${!d.plus}">Today</button><button class="pill${d.plus ? ' on' : ''}" data-act="day-when" data-plus="1" aria-pressed="${!!d.plus}">Tomorrow</button></div>
     <p class="fine">One pick for each part of the day: your saved places first, then the nearest. Swap any of them and skip what you don't want.</p>
     <ol class="pdays">${rows.join('')}</ol>
     <button class="primary" data-act="day-save"${n ? '' : ' disabled'}>${n ? `Save a plan with ${plural(n, 'stop')}` : 'Nothing picked'}</button>`);
@@ -957,7 +983,7 @@ function saveDay() {
 function airCue() {                                // one plain line on what the weather means for going out
   if (!wx) return '';
   const h = now().getHours();
-  if (wx.rough) return 'Rough out, so the indoor picks come first.';
+  if (wx.rough) return 'Bad weather: indoor places are listed first.';
   if (wx.code <= 3 && wx.temp >= 50 && wx.temp <= 88 && h >= 7 && h < 19) return 'Dry and mild: a good day to walk there.';
   if (wx.temp < 40) return 'Cold out: dress for it.';
   return '';
@@ -1040,7 +1066,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 28;
+const APP_V = 29;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1094,6 +1120,7 @@ async function checkVersion() {    // a newer Daylight has shipped: load it, unl
     if (!$('#sheet').hidden || typingNow()) { vCheckAt = 0; return; }
     if (sessionStorage.getItem('daylight.tried') === String(j.v)) { if (!vToasted) { vToasted = true; toast('A new version is ready. Close and reopen Daylight.'); } return; }
     sessionStorage.setItem('daylight.tried', String(j.v));
+    try { sessionStorage.setItem('daylight.tab', tab); } catch { /* fine */ }      // come back to the tab you were on
     location.replace(`${location.pathname}?u=${j.v}${location.hash}`);
   } catch { /* offline, or no version file */ }
 }
@@ -1132,7 +1159,11 @@ function markTabs() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const pt = $('#tabs [data-tab="paper"]');
   const warn = !!(paper && paper.key === paperKey() && paper.nws && paper.nws.alerts.length);
-  if (pt) { pt.classList.toggle('dot', tab !== 'paper' && (paperUnread() || warn)); pt.classList.toggle('alert', warn); }
+  if (pt) {
+    const dot = tab !== 'paper' && (paperUnread() || warn);
+    pt.classList.toggle('dot', dot); pt.classList.toggle('alert', warn);
+    if (dot) pt.setAttribute('aria-label', warn ? 'Paper, weather warning' : 'Paper, new stories'); else pt.removeAttribute('aria-label');
+  }
 }
 function openPaper() { newSince = me.paperRead || 0; me.paperRead = Date.now(); save(); }
 
@@ -1344,13 +1375,13 @@ function viewPaper() {
   const dayName = t.toLocaleDateString([], { weekday: 'long' }).toUpperCase();
   const mast = `<header class="mast"><h1>${esc(cfg.title || 'THE DAYLIGHT')}</h1>
     <div class="edition">${esc(cfg.edition || `${(me.town ? me.town.name : 'LOCAL').toUpperCase()} EDITION`)} · ${esc(dayName)} ${esc(t.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase())}${fresh ? ' · ' + esc(clock(new Date(paper.at))) : ''}</div></header>`;
-  if (!fresh) return `<article class="paper">${mast}<div class="loading"><div class="spinner"></div><div>Setting today's edition…</div></div></article>`;
+  if (!fresh) return `<article class="paper">${mast}<div class="loading"><div class="spinner"></div><div>Loading today's paper…</div></div></article>`;
   const p = paper, o = paperSpot(), sec = (title, body) => (body ? `<section><h2>${esc(title)}</h2>${body}</section>` : '');
   let n = 0;
   const isNew = (x) => newSince > 0 && x.at > newSince;
   const item = (x, lead) => `<a class="item${lead ? ' lead' : ''}" href="${esc(x.u)}" target="_blank" rel="noopener">${isNew(x) ? '<span class="new">new</span> ' : ''}<b>${lead ? '' : `${++n}. `}${esc(/[.!?]$/.test(x.t) ? x.t : x.t + '.')}</b> ${esc(x.x)} <span class="src">${esc(x.src)} · ${esc(stamp(x.at))}</span></a>`;
   const newN = p.posts.filter(isNew).length;
-  const status = `<p class="since">${newN ? `<b>${newN} new</b> since you last read, ${esc(stamp(newSince))} · ` : newSince ? 'Nothing new since you last read · ' : ''}<span class="ev" data-act="paper-refresh">fetch the latest</span> · <span class="ev" data-act="share-paper">share this edition</span></p>`;
+  const status = `<p class="since">${newN ? `<b>${newN} new</b> since you last read, ${esc(stamp(newSince))} · ` : newSince ? 'Nothing new since you last read · ' : ''}<span class="ev" role="button" tabindex="0" data-act="paper-refresh">fetch the latest</span> · <span class="ev" role="button" tabindex="0" data-act="share-paper">share this edition</span></p>`;
   const by = (role) => p.posts.filter((x) => x.role === role).sort((a, b) => b.at - a.at);
 
   // weather: alerts first and in bold, then the forecast in the Weather Service's own words
@@ -1374,8 +1405,8 @@ function viewPaper() {
     const groups = [['mine', 'Your plans'], ['library', 'Library'], ['schools', 'Schools'], ['community', 'Community']].map(([k, name]) => {
       const list = evs.filter((e) => catOf(e) === k);
       if (!list.length) return '';
-      const shown = list.slice(0, 8).map((e) => `<span class="ev" data-act="event" data-id="${esc(e.id)}">${e.ad ? '' : esc(clock(e.S)) + ' '}${esc(e.t)}${e.v ? ', ' + esc(e.v.replace(/ Library$/, '')) : ''}</span>`).join(' · ');
-      return `<b>${esc(name)}:</b> ${shown}${list.length > 8 ? ` · <span class="ev" data-act="tab" data-tab="events">and ${list.length - 8} more</span>` : ''}. `;
+      const shown = list.slice(0, 8).map((e) => `<span class="ev" role="button" tabindex="0" data-act="event" data-id="${esc(e.id)}">${e.ad ? '' : esc(clock(e.S)) + ' '}${esc(e.t)}${e.v ? ', ' + esc(e.v.replace(/ Library$/, '')) : ''}</span>`).join(' · ');
+      return `<b>${esc(name)}:</b> ${shown}${list.length > 8 ? ` · <span class="ev" role="button" tabindex="0" data-act="tab" data-tab="events">and ${list.length - 8} more</span>` : ''}. `;
     }).join('');
     return sec(label, `<p>${groups}</p>`);
   };
@@ -1461,7 +1492,8 @@ function filterMeta(k) {           // [key, label, color] for any filter
 }
 const FUNNEL = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6.2 7.6V19l-3.6-1.8v-4.6z"/></svg>';
 let chipsFor = '';                   // the filter the row was last drawn for, to know when to bring a chip to the middle
-function renderChips() {
+function renderChips() { const fk = focusKey($('#chips')); drawChips(); if (fk && lost()) refocus($('#chips'), fk); }
+function drawChips() {
   const chip = ([k, label, color]) => { const on = filter === k && !query; return `<button class="chip${on ? ' on' : ''}" data-act="filter" data-row="1" data-k="${k}" aria-pressed="${on}"${on && k !== 'near' ? ` aria-label="${esc(label)}, showing. Tap to clear"` : ''}>${color ? `<i style="--k:${color}"></i>` : ''}${esc(label)}${on && k !== 'near' ? '<span class="x" aria-hidden="true">×</span>' : ''}</button>`; };
   const where = `<button class="chip where" data-act="where" aria-label="Change place. Now showing ${esc(hereName())}">${PIN}${esc(hereName().replace(/ County$/, ' Co.'))}</button>`;
   const row = $('#chips'), swipe = !(wide() && innerHeight > 520);      // a phone swipes through every filter; a desktop window shows a few and keeps the rest in the panel
@@ -1483,7 +1515,7 @@ function renderChips() {
   const on = row.querySelector('.chip.on');
   if (swipe && on && now !== chipsFor) {             // a new pick slides to the middle, with its neighbors in reach on both sides
     const left = filter === 'near' ? 0 : Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
-    if (chipsFor && row.scrollTo) row.scrollTo({ left, behavior: 'smooth' }); else row.scrollLeft = left;
+    if (chipsFor && row.scrollTo) row.scrollTo({ left, behavior: glide() }); else row.scrollLeft = left;
   }
   chipsFor = now;
 }
@@ -1495,7 +1527,7 @@ function filterSheet() {           // every filter, grouped, with how many are o
     return `<button class="ftile${on ? ' on' : ''}${n ? '' : ' none'}" data-act="filter" data-k="${k}" aria-pressed="${on}"><i style="--k:${color || 'var(--mute)'}"></i><b>${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</b><small>${n || 'none'}</small></button>`; };
   const group = (title, keys) => (keys.length ? `<h4>${esc(title)}</h4><div class="ftiles">${keys.map((k) => tile(k)).join('')}</div>` : '');
   openSheet(`<h3>Show on the map</h3>
-    <div class="ftiles${Object.keys(me.saved).length ? '' : ' solo'}">${tile('near', 'A bit of everything')}${Object.keys(me.saved).length ? tile('saved', 'Places you starred') : ''}</div>
+    <div class="ftiles${Object.keys(me.saved).length ? '' : ' solo'}">${tile('near', 'Parks, sport, community, arts, civic')}${Object.keys(me.saved).length ? tile('saved', 'Places you saved') : ''}</div>
     ${group('Eat and drink', FOOD)}
     ${group('Things to do', [...TODO, 'events'])}
     ${group('By kind of place', GROUPS.filter(([id]) => places.some((p) => p.g.id === id)).map(([id]) => id))}
@@ -1521,7 +1553,9 @@ function filterName() {
   const idea = ideaOf(filter), g = GROUPS.find(([id]) => id === filter);
   return idea ? (MEALS[filter] && mealOver(filter) ? `${idea[1]} tomorrow` : idea[1]) : g ? g[1] : 'Here';
 }
-function renderDeck() {
+function renderDeck() { const fk = focusKey($('#deck')); drawDeck(); if (fk && lost()) refocus($('#deck'), fk); }
+let deckSaid = '';
+function drawDeck() {
   const deck = $('#deck');
   if (!$('#deckhead')) {               // an older saved copy of the page: give the row its header
     const w = document.createElement('div'); w.id = 'deckwrap'; w.innerHTML = '<div id="deckhead" hidden></div>';
@@ -1576,6 +1610,8 @@ function renderDeck() {
   }
   deck.innerHTML = cards || `<li class="none"><div class="dcard"><b>${loadState === 'loading' ? 'Loading the map…' : loadState === 'failed' ? 'The map data did not load.' : text ? 'Nothing by that name.' : 'Nothing here.'}</b>
     <small>${loadState === 'failed' ? 'Check your connection. <button class="near" data-act="refresh">Try again</button>' : loadState === 'loading' ? '' : text ? 'Type a county, city or ZIP to go there.' : 'Try another filter or move the map.'}</small></div></li>`;
+  const say = `${query.trim()}|${filter}|${loadState}`;      // tell a screen reader what a new filter or search found, once
+  if (say !== deckSaid && loadState !== 'loading') { deckSaid = say; announce(loadState === 'failed' ? 'The map data did not load.' : note ? `${filterName()}: ${note}` : `${filterName()}: nothing here`); }
   head.hidden = !note;
   head.innerHTML = note ? `<span class="what"><b>${esc(filterName())}</b>${esc(note)}</span><span id="deckpos"></span>` : '';
   deckTo(false); markChosen();
@@ -1589,14 +1625,14 @@ function deckTo(smooth) {            // bring the chosen card to the front of th
     if (!li) deck.scrollTop = 0;
     else if (li.offsetTop < deck.scrollTop || li.offsetTop + li.offsetHeight > deck.scrollTop + deck.clientHeight) {
       const top = Math.max(0, li.offsetTop - 8);
-      if (smooth && deck.scrollTo) deck.scrollTo({ top, behavior: 'smooth' }); else deck.scrollTop = top;
+      if (smooth && deck.scrollTo) deck.scrollTo({ top, behavior: glide() }); else deck.scrollTop = top;
     }
     return;
   }
   deck.scrollTop = 0;
   const left = Math.max(0, Math.min(li ? li.offsetLeft - 14 : 0, deck.scrollWidth - deck.clientWidth));
   deckAt = left;                     // where the row was put, so its own scrolling is not read as a swipe
-  if (smooth && deck.scrollTo) deck.scrollTo({ left, behavior: 'smooth' }); else deck.scrollLeft = left;
+  if (smooth && deck.scrollTo) deck.scrollTo({ left, behavior: glide() }); else deck.scrollLeft = left;
   const i = deckKeys.indexOf(chosen);
   if ($('#deckpos')) $('#deckpos').textContent = i >= 0 && deckKeys.length > 1 ? `${i + 1} of ${deckKeys.length}` : '';
 }
@@ -1632,7 +1668,7 @@ function bringIntoView(x) {
   if (!map || !x || x.lat == null || seenBox(84).contains([x.lat, x.lon])) return;   // room for the name above the pin
   const [top, bottom] = cover(), pt = map.latLngToContainerPoint([x.lat, x.lon]);
   quiet = Date.now() + 1500;
-  map.panTo(map.containerPointToLatLng(pt.add([0, (bottom - top) / 2])));
+  map.panTo(map.containerPointToLatLng(pt.add([0, (bottom - top) / 2])), { animate: !calm.matches });
 }
 function pinTapped(k) {
   chosen = k; chosenAuto = false; renderDeck(); bringIntoView(thingOf(k));
@@ -1661,7 +1697,7 @@ function showMap() {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.attributionControl.setPrefix(false);
-    if (canHover) L.control.zoom({ position: 'bottomright' }).addTo(map);
+    setZoomButtons();
     let t;
     map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); if (Date.now() < quiet) quiet = 0; else renderDeck(); offerHere(); loadBorders(); }, 120); });   // a move the cards asked for leaves the cards alone
     const o = origin();
@@ -1742,11 +1778,14 @@ async function goHere() {          // make the middle of the map the place: its 
   const c = map.getCenter(), at = { lat: +c.lat.toFixed(4), lon: +c.lng.toFixed(4) };
   $('#here').hidden = true;
   toast('Updating to this area…');
+  const there = centerCounty;        // the county the map is over, from its borders
   const named = await reverseName(at);
+  let county = null;
+  if (there) { try { await loadCounties(); county = countyByFips(there.fips); } catch { /* the list could not load: the place still works */ } }
   viewZoom = map.getZoom();
-  try { await goToPlace({ name: named.name === 'Your area' ? 'This area' : named.name, admin: named.admin, lat: at.lat, lon: at.lon }); } finally { viewZoom = 0; }
+  try { await goToPlace({ name: named.name === 'Your area' ? (county ? county.name : 'This area') : named.name, admin: named.admin || (county ? county.state : ''), lat: at.lat, lon: at.lon, county }); } finally { viewZoom = 0; }
 }
-let heading = null, compassOn = false, compassHint = false;
+let heading = null, compassOn = false, compassHint = false, compassNo = false;
 function onTurn(e) {                 // the phone turned: swing the wedge on your dot
   let h = typeof e.webkitCompassHeading === 'number' ? e.webkitCompassHeading : e.absolute && e.alpha != null ? 360 - e.alpha : null;
   if (h == null || !isFinite(h)) return;
@@ -1759,13 +1798,19 @@ const hasCompass = () => typeof DeviceOrientationEvent !== 'undefined' && 'ontou
 function startCompass() {            // must be called straight from a tap: iPhones only ask permission then
   const on = (name) => { compassOn = true; addEventListener(name, onTurn, true); toast('Compass on. The wedge shows which way you face.'); };
   if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-    DeviceOrientationEvent.requestPermission().then((s) => { if (s === 'granted') on('deviceorientation'); else toast('Compass not allowed.'); }).catch(() => toast('The compass could not be read.'));
+    DeviceOrientationEvent.requestPermission().then((s) => { if (s === 'granted') on('deviceorientation'); else { compassNo = true; toast('Compass not allowed.'); } }).catch(() => { compassNo = true; toast('The compass could not be read.'); });
   } else on('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation');
 }
 function seat(lat, lon, zoom) {      // put a spot in the middle of the map you can see, between the filters and the cards, not behind them
   map.setView([lat, lon], zoom, { animate: false });
   const [top, bottom] = cover();
   if (bottom !== top) map.panBy([0, (bottom - top) / 2], { animate: false });
+}
+let zoomCtl = null;
+function setZoomButtons() {
+  const want = me.zoomBtns == null ? canHover : me.zoomBtns;
+  if (!map || want === !!zoomCtl) return;
+  if (want) zoomCtl = L.control.zoom({ position: 'bottomright' }).addTo(map); else { zoomCtl.remove(); zoomCtl = null; }
 }
 function moveMe() {
   if (!map || !pos) return;
@@ -1788,7 +1833,8 @@ function drawMarkers() {
   for (const e of shownEvents()) { const k = `${e.lat.toFixed(4)},${e.lon.toFixed(4)}`; if (!spots.has(k)) spots.set(k, []); spots.get(k).push(e); }
   for (const evs of spots.values()) {
     const mine = evs.some((e) => e.mine);
-    L.marker([evs[0].lat, evs[0].lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev${mine ? ' mine' : ''}"><span>${evs.length > 1 ? evs.length : mine ? '★' : '•'}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 500 })
+    L.marker([evs[0].lat, evs[0].lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev${mine ? ' mine' : ''}"><span>${evs.length > 1 ? evs.length : mine ? '★' : '•'}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 500,
+      title: evs.length > 1 ? `${evs.length} events${evs[0].v ? ' at ' + evs[0].v : ''}` : evs[0].t })
       .on('click', () => (evs.length === 1 ? pinTapped('e:' + evs[0].id) : venueSheet(evs))).addTo(layer);
   }
   for (const pl of me.plans) {                     // the later stops of your own plans, numbered
@@ -1800,9 +1846,41 @@ function drawMarkers() {
 }
 
 // ------------------------------------------------------------------ sheets and toasts
-function openSheet(html) { $('#sheet').style.transform = ''; $('#sheet').style.transition = ''; $('#sheet').innerHTML = '<button class="sh-x" data-act="close-sheet" aria-label="Close">×</button>' + html; $('#sheet').hidden = false; $('#backdrop').hidden = false; $('#sheet').scrollTop = 0; }
-function closeSheet() { $('#sheet').hidden = true; $('#backdrop').hidden = true; }
+function focusKey(root) {             // a way to find the focused control again after its screen is redrawn
+  const a = document.activeElement;
+  if (!a || a === document.body || !root || !root.contains(a)) return null;
+  if (a.id) return '#' + CSS.escape(a.id);
+  if (!a.dataset || !a.dataset.act) return null;
+  return `[data-act="${a.dataset.act}"]` + ['k', 'id', 'tab', 'i', 'j', 'kind', 'plus'].filter((k) => a.dataset[k] != null).map((k) => `[data-${k}="${CSS.escape(a.dataset[k])}"]`).join('');
+}
+function refocus(root, sel) {
+  const el = sel && root ? root.querySelector(sel) : null;
+  if (el) el.focus({ preventScroll: true });
+  return !!el;
+}
+const lost = () => !document.activeElement || document.activeElement === document.body;
+function announce(msg) {              // said to a screen reader, shown to no one
+  const el = $('#live');
+  if (!el) return;
+  el.textContent = ''; setTimeout(() => { el.textContent = msg; }, 60);
+}
+let sheetFrom = null;
+function openSheet(html) {
+  const sh0 = $('#sheet'), was = !sh0.hidden, inside = was ? focusKey(sh0) : null;
+  if (!was) sheetFrom = focusKey(document.body);
+  $('#sheet').style.transform = ''; $('#sheet').style.transition = ''; $('#sheet').innerHTML = '<button class="sh-x" data-act="close-sheet" aria-label="Close">×</button>' + html; $('#sheet').hidden = false; $('#backdrop').hidden = false; $('#sheet').scrollTop = 0; 
+  const sh = $('#sheet'), title = sh.querySelector('h3, .sh-text'), modal = !(wide() && tab === 'map');      // beside the map the sheet is a panel, not a modal
+  if (title) { title.id = 'sheet-title'; title.tabIndex = -1; sh.setAttribute('aria-labelledby', 'sheet-title'); } else sh.removeAttribute('aria-labelledby');
+  sh.setAttribute('aria-modal', String(modal)); $('#app').inert = modal;
+  if (!(inside && refocus(sh, inside)) && title) title.focus({ preventScroll: true });
+}
+function closeSheet() {
+  const was = !$('#sheet').hidden;
+  $('#sheet').hidden = true; $('#backdrop').hidden = true; $('#app').inert = false;
+  if (was) { refocus(document.body, sheetFrom); sheetFrom = null; }      // back to what opened it
+}
 function toast(msg) {
+  announce(msg);
   const t = $('#toast');
   t.hidden = true; void t.offsetWidth;      // restart the animation
   t.textContent = msg; t.hidden = false;
@@ -1831,7 +1909,7 @@ function placeSheet(id) {
     ${p.kind === 'bikeshare' && paperCfg && paperCfg.bikeshare ? `<div class="livebox" id="livebox" data-id="${esc(id)}">Checking the dock…</div>` : ''}
     ${here.length ? `<h4>Happening here</h4><ul class="rows">${here.map(eventRow).join('')}</ul>` : ''}
     <h4>My note</h4>
-    <textarea class="field" id="pnote" data-id="${esc(id)}" placeholder="Who you met, what to remember, when to come back.">${esc(me.notes[id] || '')}</textarea>
+    <textarea class="field" id="pnote" data-id="${esc(id)}" maxlength="2000" aria-label="My note about this place" placeholder="Who you met, what to remember, when to come back.">${esc(me.notes[id] || '')}</textarea>
     <p class="fine" style="margin-top:12px">Place details come from OpenStreetMap and can be out of date.</p>`);
   if ($('#livebox')) showBikes(p);
 }
@@ -1848,7 +1926,7 @@ function eventSheet(id) {
       ${e.v ? `<span><b>${esc(e.v)}</b>${e.r ? ' · ' + esc(e.r) : ''}${e.a ? ' · ' + esc(e.a) : ''}${distLabel(e) ? ' · ' + esc(distLabel(e)) : ''}</span>` : ''}
       ${e.who ? `<span>For: ${esc(e.who)}</span>` : ''}${circle ? `<span>With: ${esc(circle.name)}${circle.people ? ' (' + esc(circle.people) + ')' : ''}</span>` : ''}</div>
     ${e.d || e.n ? `<p>${esc(e.d || e.n)}</p>` : ''}
-    ${e.mine && e.stops && e.stops.length > 1 ? `<h4>Stops</h4><ol class="stops">${e.stops.map((st, i) => `<li><span${st.pid && byId.get(st.pid) ? ` class="ev" data-act="place" data-id="${esc(st.pid)}"` : ''}>${esc(stopLabel(st))}</span>
+    ${e.mine && e.stops && e.stops.length > 1 ? `<h4>Stops</h4><ol class="stops">${e.stops.map((st, i) => `<li><span${st.pid && byId.get(st.pid) ? ` class="ev" role="button" tabindex="0" data-act="place" data-id="${esc(st.pid)}"` : ''}>${esc(stopLabel(st))}</span>
       ${i ? `<button class="near" data-act="drop-stop" data-id="${esc(id)}" data-i="${i}" aria-label="Remove ${esc(st.n)}">Remove</button>` : ''}</li>`).join('')}</ol>` : ''}
     <div class="btns">
       ${e.u ? `<a class="primary slim" href="${esc(e.u)}" target="_blank" rel="noopener">Details and sign-up</a>` : ''}
@@ -1875,28 +1953,28 @@ function meetupSheet(opt = {}) {
   const d = old ? old.s.slice(0, 10) : dayKey(addDays(now(), 1)), tm = old ? old.s.slice(11, 16) : '18:00';
   openSheet(`<h3>${old ? 'Edit plan' : 'Make a plan'}</h3>
     <form data-form="meetup" data-edit="${esc(old ? old.id : '')}">
-      <label class="lab">What</label><input class="field" name="t" required maxlength="80" placeholder="Date night, Saturday run, coffee with Sam" value="${esc(old ? old.t : '')}">
-      <div class="two"><div><label class="lab">Day</label><input class="field" type="date" name="d" required value="${d}"></div>
-        <div><label class="lab">Time</label><input class="field" type="time" name="tm" required value="${tm}"></div></div>
-      <label class="lab">Where</label><input class="field" name="v" id="mwhere" autocomplete="off" placeholder="Start typing a place" value="${esc(p ? p.name : old ? old.v || '' : '')}">
+      <label class="lab" for="mt">What</label><input class="field" id="mt" name="t" required maxlength="80" placeholder="Date night, Saturday run, coffee with Sam" value="${esc(old ? old.t : '')}">
+      <div class="two"><div><label class="lab" for="md">Day</label><input class="field" id="md" type="date" name="d" required value="${d}"></div>
+        <div><label class="lab" for="mtm">Time</label><input class="field" id="mtm" type="time" name="tm" required value="${tm}"></div></div>
+      <label class="lab" for="mwhere">Where</label><input class="field" name="v" id="mwhere" autocomplete="off" placeholder="Start typing a place" value="${esc(p ? p.name : old ? old.v || '' : '')}">
       <input type="hidden" name="pid" id="mpid" value="${esc(p ? p.id : '')}"><div class="sugg" id="msugg"></div>
-      ${me.circles.length ? `<label class="lab">Circle</label><select class="field" name="circle"><option value="">No circle</option>${me.circles.map((c) => `<option value="${esc(c.id)}"${(old && old.circle === c.id) || opt.circle === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
-      <label class="lab">Note</label><textarea class="field" name="n" maxlength="240" placeholder="What to bring, where exactly to meet.">${esc(old ? old.n || '' : '')}</textarea>
+      ${me.circles.length ? `<label class="lab" for="mcircle">Circle</label><select class="field" id="mcircle" name="circle"><option value="">No circle</option>${me.circles.map((c) => `<option value="${esc(c.id)}"${(old && old.circle === c.id) || opt.circle === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}
+      <label class="lab" for="mnote">Note</label><textarea class="field" id="mnote" name="n" maxlength="240" placeholder="What to bring, where exactly to meet.">${esc(old ? old.n || '' : '')}</textarea>
       <button class="primary">${old ? 'Save' : 'Save plan'}</button>
     </form>
-    <p class="fine" style="margin-top:12px">It goes in your plans and on your map. To invite people, send them the link: it carries the meetup itself, and nothing is stored on a server.</p>`);
+    <p class="fine" style="margin-top:12px">It goes in your plans and on your map. To invite people, send them the link: the link holds the plan itself, and nothing is stored on a server.</p>`);
 }
 function circleSheet(id) {
   const c = me.circles.find((x) => x.id === id);
   openSheet(`<h3>${c ? 'Circle' : 'New circle'}</h3>
     <form data-form="circle" data-id="${esc(c ? c.id : '')}">
-      <label class="lab">Name</label><input class="field" name="name" required maxlength="40" placeholder="Running friends" value="${esc(c ? c.name : '')}">
-      <label class="lab">People</label><input class="field" name="people" maxlength="300" placeholder="Sam, Priya, Jo" value="${esc(c ? c.people || '' : '')}">
-      <label class="lab">Usual spot</label><input class="field" name="spot" maxlength="80" placeholder="Bluemont Park" value="${esc(c ? c.spot || '' : '')}">
-      <label class="lab">Usual time</label><input class="field" name="when" maxlength="60" placeholder="Saturdays at 8" value="${esc(c ? c.when || '' : '')}">
+      <label class="lab" for="cname">Name</label><input class="field" id="cname" name="name" required maxlength="40" placeholder="Running friends" value="${esc(c ? c.name : '')}">
+      <label class="lab" for="cpeople">People</label><input class="field" id="cpeople" name="people" maxlength="300" placeholder="Sam, Priya, Jo" value="${esc(c ? c.people || '' : '')}">
+      <label class="lab" for="cspot">Usual spot</label><input class="field" id="cspot" name="spot" maxlength="80" placeholder="Bluemont Park" value="${esc(c ? c.spot || '' : '')}">
+      <label class="lab" for="cwhen">Usual time</label><input class="field" id="cwhen" name="when" maxlength="60" placeholder="Saturdays at 8" value="${esc(c ? c.when || '' : '')}">
       <button class="primary">Save</button>
     </form>
-    ${c ? `<button class="ghost" data-act="meetup" data-circle="${esc(c.id)}">Plan a meetup with this circle</button>
+    ${c ? `<button class="ghost" data-act="meetup" data-circle="${esc(c.id)}">Make a plan with this circle</button>
       <button class="ghost danger" data-act="drop-circle" data-id="${esc(c.id)}">Delete circle</button>` : ''}`);
 }
 let invite = null;
@@ -1913,9 +1991,11 @@ function inviteSheet(m) {
 }
 function settingsSheet() {
   openSheet(`<h3>Settings</h3>
-    <p class="fine">${esc(pack ? `You're using the ${pack.name} pack: ${places.length.toLocaleString()} places${events.length ? ` and ${events.length} upcoming events` : ''}.` : `There is no county pack here, so ${places.length.toLocaleString()} places were read live from OpenStreetMap around ${me.town ? me.town.name : 'you'}.`)}</p>
-    <label class="toggle"><span>Use my location<br><span class="fine">Sorts by what's near you and stamps places you reach.</span></span>
+    <p class="fine">${esc(`${places.length.toLocaleString()} places${events.length ? ` and ${events.length} upcoming events` : ''} are loaded for ${hereName()}.${pack ? '' : ' The places are the ones around the spot you opened; move the map and tap the update button for another area.'}`)}</p>
+    <label class="toggle"><span>Use my location<br><span class="fine">Sorts by what's near you and lists the places you visit.</span></span>
       <input type="checkbox" id="uselocation" ${me.useLocation ? 'checked' : ''}></label>
+    <label class="toggle"><span>Zoom buttons on the map<br><span class="fine">Plus and minus buttons, for zooming without a pinch.</span></span>
+      <input type="checkbox" id="usezoom" ${(me.zoomBtns == null ? canHover : me.zoomBtns) ? 'checked' : ''}></label>
     <label class="toggle"><span>County borders on the map<br><span class="fine">Outlines from the Census Bureau, read for the area in view.</span></span>
       <input type="checkbox" id="useborders" ${me.borders === false ? '' : 'checked'}></label>
     <label class="toggle"><span>Verse of the day in the paper<br><span class="fine">A passage from Proverbs, World English Bible.</span></span>
@@ -1932,14 +2012,21 @@ function settingsSheet() {
     <button class="ghost" data-act="clear-cache">Clear downloaded data</button>
     <button class="ghost" data-act="reload">Reload Daylight</button>
     <h4>Privacy</h4>
-    <p class="fine">There is no account and no Daylight server. Your circles, plans, notes, saved places and stamps live only in this browser.
-      Your position stays on this device. Four things go out: a weather request with your position rounded to about half a mile, map tiles from OpenStreetMap,
-      the part of the map you are looking at to the Census Bureau for county borders (you can turn that off above),
-      and, outside a covered county, one request for nearby places with your position rounded to about a block.
-      The paper asks its sources for the county as a whole, not for where you are standing.</p>
+    <p class="fine">There is no account and no Daylight server, and Daylight does not track you. Your circles, plans, notes, saved places and visits are stored only in this browser.
+      To show anything, the app asks other services for data. Each one sees your internet address, plus what is listed here:</p>
+    <ul class="fine">
+      <li><b>Weather and earthquakes</b> (Open-Meteo, National Weather Service, USGS): your position rounded to about half a mile, or the place you picked.</li>
+      <li><b>Which county you are in</b> (National Weather Service) and <b>nearby places</b> outside Arlington (OpenStreetMap's Overpass servers, run by volunteer groups): your position rounded to about a block.</li>
+      <li><b>The map</b> (OpenStreetMap) and <b>county borders</b> (U.S. Census Bureau; you can turn borders off above): the part of the map you are looking at.</li>
+      <li><b>Place names</b> (OpenStreetMap Nominatim), when you use your location or update the map to a new area: that spot rounded to about half a mile.</li>
+      <li><b>Finding a place</b> (Open-Meteo): the county, city or ZIP you typed.</li>
+      <li><b>The paper and the guide</b> (the newsrooms named in the paper, Wikidata, USGS, NOAA, FEMA): the county's name or code. The verse comes from bible-api.com.</li>
+      <li><b>Bikeshare docks</b> (Lyft's public feed), when you open one. <b>The map software</b> itself loads from unpkg.com.</li>
+    </ul>
     <h4>Sources</h4>
-    <p class="fine">Places: © OpenStreetMap contributors${pack ? ' and Arlington County open data' : ''}. Weather: Open-Meteo and the National Weather Service.
-      County borders: U.S. Census Bureau. Events: the calendars named on the Happening tab. The paper: the outlets named under each item.</p>`);
+    <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}. Weather: Open-Meteo and the National Weather Service.
+      County borders and the list of counties: U.S. Census Bureau. Rivers and earthquakes: USGS. Tides: NOAA. Disaster declarations: FEMA. County facts and local listings: Wikidata.
+      Events: the calendars named on the Happening tab. News: the outlets named under each item. Verse: World English Bible, from bible-api.com.</p>`);
   showStorage();
 }
 
@@ -1963,11 +2050,11 @@ function download(name, text, type) {
 }
 async function shareText(title, text, url) {
   if (navigator.share) { try { await navigator.share({ title, text, url }); } catch { /* cancelled */ } return; }
-  try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Copied. Paste it to your people.'); } catch { prompt('Copy this link', url); }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Link copied.'); } catch { prompt('Copy this link', url); }
 }
 function resetSearch() { query = ''; $('#search').value = ''; }
 const ACTIONS = {
-  tab: (el) => { if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); },
+  tab: (el) => { if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); announce(TAB_NAME[tab]); },
   settings: () => settingsSheet(),
   where: () => placePicker(),
   'go-here': () => goHere(),
@@ -1996,15 +2083,15 @@ const ACTIONS = {
     const pl = planFor(el.dataset.plan), p = byId.get(el.dataset.id);
     if (!pl || !p) return;
     if (!pl.stops) pl.stops = pl.v ? [{ n: pl.v, lat: pl.lat, lon: pl.lon, pid: pl.pid }] : [];
-    if (pl.stops.length >= 8) return toast('Eight stops is plenty for one plan.');
+    if (pl.stops.length >= 8) return toast('A plan can have up to 8 stops.');
     pl.stops.push({ n: p.name, lat: p.lat, lon: p.lon, pid: p.id });
     if (!pl.v) { pl.v = p.name; pl.lat = p.lat; pl.lon = p.lon; pl.pid = p.id; }
     save(); eventSheet(pl.id); if (tab === 'map') drawMarkers(); else render(); toast(`Stop ${pl.stops.length} added`);
   },
   'drop-stop': (el) => { const pl = planFor(el.dataset.id); if (!pl || !pl.stops) return; pl.stops.splice(+el.dataset.i, 1); save(); eventSheet(pl.id); if (tab === 'map') drawMarkers(); },
   'clear-cache': async () => {
-    if (window.caches) for (const k of await caches.keys()) await caches.delete(k);
-    [K_LIVE, K_PAPER, K_BIKES, K_RIVER, K_WEATHER].forEach((k) => localStorage.removeItem(k));
+    if (window.caches) for (const k of await caches.keys()) if (k.startsWith('daylight-')) await caches.delete(k);      // only Daylight's own
+    [K_LIVE, K_PAPER, K_BIKES, K_RIVER, K_WEATHER].forEach(dropKey);
     paper = null; closeSheet(); toast('Cleared. Fetching fresh…');
     await loadData(true); printPaper(true);
   },
@@ -2013,9 +2100,9 @@ const ACTIONS = {
   reload: () => { try { sessionStorage.setItem('daylight.tab', tab); } catch { /* fine */ } location.reload(); },
   'ob-locate': () => obLocate(),
   locate: async () => {
-    if (map && pos && !me.away && !compassOn && hasCompass()) {      // already on you: a second tap turns the compass on
-      const c = map.getBounds();
-      if (c.contains([pos.lat, pos.lon]) && map.getZoom() >= 15) { startCompass(); return; }
+    if (map && pos && !me.away && !compassOn && !compassNo && hasCompass() && map.getZoom() >= 15) {      // already centered on you: a second tap turns the compass on
+      const pt = map.latLngToContainerPoint([pos.lat, pos.lon]), s = map.getSize(), [top, bottom] = cover();
+      if (Math.hypot(pt.x - s.x / 2, pt.y - (top + (s.y - top - bottom) / 2)) < 50) { startCompass(); return; }
     }
     toast('Finding you…');
     const p = await locate(10000, true);
@@ -2031,10 +2118,18 @@ const ACTIONS = {
     closeSheet(); resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck();
   },
   filters: () => filterSheet(),
-  'plan-day': () => { const t = now(); draftDay(t.getHours() * 60 + t.getMinutes() >= 1290 ? 1 : 0); daySheet(); },      // late in the evening, the day to plan is tomorrow
+  'plan-day': () => {                // late in the evening, the day to plan is tomorrow. A draft you were just working on is kept
+    const t = now();
+    if (!dayDraft || Date.now() - dayDraft.made > 30 * 60000) draftDay(t.getHours() * 60 + t.getMinutes() >= 1290 ? 1 : 0);
+    daySheet();
+  },
   'day-when': (el) => { draftDay(+el.dataset.plus); daySheet(); },
-  'day-kind': (el) => { const x = dayDraft.parts[+el.dataset.i]; x.k = +el.dataset.j; x.i = 0; daySheet(); },
-  'day-next': (el) => { dayDraft.parts[+el.dataset.i].i++; daySheet(); },
+  'day-kind': (el) => { const x = dayDraft.parts[+el.dataset.i]; x.k = +el.dataset.j; x.pid = null; daySheet(); },
+  'day-next': (el) => {              // the next candidate that no other part of the day is using
+    const x = dayDraft.parts[+el.dataset.i], taken = new Set(dayDraft.parts.filter((y) => y !== x && y.use).map((y) => y.pid));
+    const c = dayCands(x).filter((q) => !taken.has(q.id)), at = c.findIndex((q) => q.id === x.pid);
+    x.pid = c.length ? c[(at + 1) % c.length].id : null; daySheet();
+  },
   'day-skip': (el) => { const x = dayDraft.parts[+el.dataset.i]; x.use = !x.use; daySheet(); },
   'day-save': () => saveDay(),
   'go-filter': (el) => { filter = el.dataset.k; resetSearch(); chosenAuto = true; tab = 'map'; render(); },
@@ -2081,9 +2176,9 @@ const ACTIONS = {
     me.plans.push({ id: 'm' + uid(), mine: true, ...invite });
     invite = null; save(); history.replaceState(null, '', location.pathname + location.search); closeSheet(); tab = 'mine'; render(); toast('Added to your plans');
   },
-  refresh: async () => { closeSheet(); toast('Refreshing…'); localStorage.removeItem(K_LIVE); if (eventsMeta && eventsMeta.auto) eventsMeta.readAt = 0; await loadData(true); await refreshLive(true); printPaper(true); toast(loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Try again later."); },
+  refresh: async () => { closeSheet(); toast('Refreshing…'); if (eventsMeta && eventsMeta.auto) eventsMeta.readAt = 0; await loadData(true, true); await refreshLive(true); printPaper(true); toast(loadOk && loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Showing what was saved."); },
   export: () => download(`daylight-backup-${dayKey()}.json`, JSON.stringify(me, null, 1), 'application/json'),
-  erase: () => { if (!confirm('Erase your circles, plans, notes, saved places and stamps from this browser? This cannot be undone.')) return; const t = me.town; me = freshMe(); me.town = t; save(); closeSheet(); render(); toast('Erased'); },
+  erase: () => { if (!confirm('Erase your circles, plans, notes, saved places and visits from this browser? This cannot be undone.')) return; const t = me.town; me = freshMe(); me.town = t; save(); closeSheet(); render(); toast('Erased'); },
 };
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
@@ -2115,7 +2210,7 @@ document.addEventListener('submit', (ev) => {
     if (p) { plan.pid = p.id; plan.lat = p.lat; plan.lon = p.lon; }
     else if (was && was.v === where && was.lat != null) { plan.lat = was.lat; plan.lon = was.lon; if (was.pid) plan.pid = was.pid; }
     if (was && was.stops) { plan.stops = was.stops.slice(); plan.stops[0] = { ...(was.v === where ? was.stops[0] : {}), n: where, lat: plan.lat, lon: plan.lon, pid: plan.pid }; }
-    if (was && was.e && was.s === plan.s) plan.e = was.e;      // editing the name or note of a day plan keeps its length
+    if (was && was.e) { const E = new Date(parseLocal(was.e).getTime() + (parseLocal(plan.s) - parseLocal(was.s))); plan.e = `${dayKey(E)}T${pad(E.getHours())}:${pad(E.getMinutes())}`; }      // moved, not shortened
     me.plans = me.plans.filter((x) => x.id !== plan.id).concat(plan);
     save(); render(); eventSheet(plan.id); toast(f.dataset.edit ? 'Saved' : 'Plan saved');
   }
@@ -2137,8 +2232,9 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 'hideshut') { hideShut = ev.target.checked; renderChips(); drawMarkers(); renderDeck(); filterSheet(); $('#hideshut').focus(); return; }
+  if (ev.target.id === 'usezoom') { me.zoomBtns = ev.target.checked; save(); setZoomButtons(); return; }
   if (ev.target.id === 'useborders') { me.borders = ev.target.checked; save(); borderBox = null; loadBorders(); return; }
-  if (ev.target.id === 'useverse') { me.verse = ev.target.checked; save(); paper = null; localStorage.removeItem(K_PAPER); return; }
+  if (ev.target.id === 'useverse') { me.verse = ev.target.checked; save(); paper = null; dropKey(K_PAPER); return; }
   if (ev.target.id !== 'uselocation') return;
   me.useLocation = ev.target.checked; save();
   if (me.useLocation) { startWatch(); locate(10000, true).then((p) => { if (p) { stampNear(); mapFresh = true; } else toast("Couldn't get your location."); }); }
@@ -2165,6 +2261,7 @@ document.addEventListener('change', (ev) => {
   sh.addEventListener('touchstart', (e) => { y0 = !wide() && sh.scrollTop <= 0 && e.touches.length === 1 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
   sh.addEventListener('touchmove', (e) => {
     if (y0 === null) return;
+    if (String(window.getSelection ? getSelection() : '')) { y0 = null; dy = 0; sh.style.transform = ''; return; }      // you are selecting text, not closing the sheet
     dy = sh.scrollTop > 0 ? 0 : e.touches[0].clientY - y0;
     if (dy > 0) { sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; }
   }, { passive: true });
@@ -2178,6 +2275,7 @@ document.addEventListener('change', (ev) => {
 })();
 
 // ------------------------------------------------------------------ start
+addEventListener('focusout', () => { if (installed) setTimeout(() => scrollTo(0, 0), 60); });      // the keyboard can leave the page nudged out of place
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('keys'); });
 addEventListener('pointerdown', () => document.body.classList.remove('keys'));
 wideQ.addEventListener('change', () => { relayout(); setTimeout(relayout, 350); });
@@ -2188,7 +2286,7 @@ if (canHover) $('#deck').addEventListener('mouseover', (e) => {      // with a m
 });
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#sheet').hidden) { closeSheet(); return; }
-  if (e.key === '/' && tab === 'map' && me.town && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); $('#search').focus(); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('span[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
 });
 $('#deck').addEventListener('scroll', () => { clearTimeout(deckTimer); deckTimer = setTimeout(deckScrolled, 110); }, { passive: true });
 function readInvite() {
@@ -2199,6 +2297,7 @@ function readInvite() {
     if (!d || !d.t || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(d.s)) return;
     const inv = { t: String(d.t).slice(0, 80), s: d.s, v: String(d.v || '').slice(0, 80), n: String(d.n || '').slice(0, 240), u: /^https:\/\//.test(d.u || '') ? d.u : '' };
     if (typeof d.lat === 'number' && typeof d.lon === 'number') { inv.lat = d.lat; inv.lon = d.lon; }
+    if (/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(d.e || '') && d.e > d.s) inv.e = d.e;
     const stops = Array.isArray(d.st) ? d.st.filter((x) => Array.isArray(x) && typeof x[1] === 'number' && typeof x[2] === 'number').slice(0, 8).map((x) => ({ n: String(x[0] || '').slice(0, 80), lat: x[1], lon: x[2] })) : [];
     if (stops.length > 1) inv.stops = stops;
     inviteSheet(inv);
