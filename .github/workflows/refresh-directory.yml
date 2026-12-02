@@ -34,7 +34,7 @@ jobs:
             python3 tools/build_directory.py || FAILED=1
           fi
           if [ -n "$FAILED" ]; then      # a build that did not finish must not publish a half-made data set
-            echo "The build did not finish cleanly; discarding its output."
+            echo "::warning::The directory build did not finish cleanly; its output is discarded and last week's files stay."
             git checkout -- data && git clean -fdq data
           fi
       - name: Commit if anything changed
@@ -46,6 +46,7 @@ jobs:
           git commit -m "Refresh county directory"
           for try in 1 2 3 4; do
             git pull --rebase origin main && git push origin HEAD:main && exit 0
+            git rebase --abort 2>/dev/null || true      # a conflict must not leave the next try stuck mid-rebase
             sleep $((try * 20))
           done
           echo "Could not push after four tries."; exit 1

@@ -28,9 +28,9 @@ jobs:
       - name: Build
         run: |
           if [ "${{ github.event.schedule }}" = "41 8 * * 1" ] || [ "${{ inputs.places }}" = "true" ]; then
-            python3 tools/build_pack.py || true
+            python3 tools/build_pack.py || echo "::warning::The data build reported a failure; the last good files are kept."
           else
-            python3 tools/build_pack.py --events || true
+            python3 tools/build_pack.py --events || echo "::warning::The data build reported a failure; the last good files are kept."
           fi
       - name: Commit if a source changed
         run: |
@@ -41,6 +41,7 @@ jobs:
           git commit -m "Refresh county data"
           for try in 1 2 3 4; do
             git pull --rebase origin main && git push origin HEAD:main && exit 0
+            git rebase --abort 2>/dev/null || true      # a conflict must not leave the next try stuck mid-rebase
             sleep $((try * 20))
           done
           echo "Could not push after four tries."; exit 1

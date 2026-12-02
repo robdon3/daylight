@@ -114,7 +114,12 @@ FAILED = []       # lookups that gave up; with any of these the build stops befo
 def log(*a): print(*a, file=sys.stderr, flush=True)
 
 
+GAVE_UP = False
+
+
 def sparql(query, tries=6):
+    global GAVE_UP
+    if GAVE_UP: return None      # one query already failed through every retry: this run cannot be published, so do not spend hours on the rest
     data = urllib.parse.urlencode({'format': 'json', 'query': query}).encode()
     for i in range(tries):
         try:
@@ -127,6 +132,7 @@ def sparql(query, tries=6):
             time.sleep(min(wait, 300))
         except Exception as e:
             log(f'  wikidata {e!r}, waiting {20 * (i + 1)}s'); time.sleep(20 * (i + 1))
+    GAVE_UP = True
     return None
 
 

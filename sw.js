@@ -1,5 +1,5 @@
 // Daylight service worker: keeps the app opening when you're offline.
-const CACHE = 'daylight-v30';
+const CACHE = 'daylight-v31';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const EXTRA = [];     // county data is fetched when you are in that county, never ahead of time
@@ -24,13 +24,21 @@ self.addEventListener('fetch', (e) => {
   const ours = url.origin === location.origin, vendor = VENDOR.includes(e.request.url);
   if (e.request.method !== 'GET' || !(ours || vendor)) return;       // weather and map tiles go straight to the network
   if (ours && /\/version\.json$/.test(url.pathname)) return;        // the update check must always ask the server, and is never kept
-  const page = e.request.mode === 'navigate';
+  const home = new URL('./', self.location).pathname;
+  const page = e.request.mode === 'navigate' && (url.pathname === home || url.pathname === home + 'index.html');      // the game and the county page are pages of their own, kept under their own addresses
   // newest first, saved copy when offline. Our own files are re-checked with the server so an update never arrives half old, half new
   const req = ours ? new Request(e.request.url, { cache: 'no-cache' }) : e.request;
   const key = page ? 'index.html' : e.request;                       // every way of opening the app is the same page
   const saved = () => caches.match(key, { ignoreSearch: !page }).then((r) => r || (page ? caches.match('index.html') : undefined));
-  e.respondWith(fetch(req).then(async (r) => {
+  const net = fetch(req).then(async (r) => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(async (c) => { await c.put(key, copy); if (/\/data\/(dir|cal)\//.test(url.pathname)) trim(c); }); return r; }
     return (r.status >= 500 && await saved()) || r;                  // the server is having a bad moment: the saved copy is better than an error page
-  }).catch(async () => (await saved()) || Response.error()));
+  });
+  e.respondWith((async () => {
+    // On a weak signal the newest copy can take a long time. If this exact file is already saved (same version in its address, so never
+    // half old, half new), open with it after three seconds; the fresh one is still stored when it lands, for next time.
+    const exact = await caches.match(key);
+    if (!exact) return net.catch(async () => (await saved()) || Response.error());
+    return Promise.race([net.catch(() => exact), new Promise((done) => setTimeout(() => done(exact), 3000))]);
+  })());
 });
