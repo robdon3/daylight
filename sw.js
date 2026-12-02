@@ -1,5 +1,5 @@
 // Daylight service worker: keeps the app opening when you're offline.
-const CACHE = 'daylight-v32';
+const CACHE = 'daylight-v33';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const EXTRA = [];     // county data is fetched when you are in that county, never ahead of time
@@ -30,15 +30,18 @@ self.addEventListener('fetch', (e) => {
   const req = ours ? new Request(e.request.url, { cache: 'no-cache' }) : e.request;
   const key = page ? 'index.html' : e.request;                       // every way of opening the app is the same page
   const saved = () => caches.match(key, { ignoreSearch: !page }).then((r) => r || (page ? caches.match('index.html') : undefined));
-  const net = fetch(req).then(async (r) => {
+  const net = () => fetch(req).then(async (r) => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(async (c) => { await c.put(key, copy); if (/\/data\/(dir|cal)\//.test(url.pathname)) trim(c); }); return r; }
     return (r.status >= 500 && await saved()) || r;                  // the server is having a bad moment: the saved copy is better than an error page
   });
   e.respondWith((async () => {
-    // On a weak signal the newest copy can take a long time. If this exact file is already saved (same version in its address, so never
-    // half old, half new), open with it after three seconds; the fresh one is still stored when it lands, for next time.
     const exact = await caches.match(key);
-    if (!exact) return net.catch(async () => (await saved()) || Response.error());
-    return Promise.race([net.catch(() => exact), new Promise((done) => setTimeout(() => done(exact), 3000))]);
+    if (!exact) return net().catch(async () => (await saved()) || Response.error());
+    // A file with its version in its address is that version for good: the saved one is used, so a saved page never runs with a newer script.
+    // (Not on a developer's own machine, where the files change without a new version.)
+    if (ours && url.searchParams.has('v') && !/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) return exact;
+    // On a weak signal the newest copy can take a long time. If this file is already saved, open with it after three seconds;
+    // the fresh one is still stored when it lands, for next time.
+    return Promise.race([net().catch(() => exact), new Promise((done) => setTimeout(() => done(exact), 3000))]);
   })());
 });

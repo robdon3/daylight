@@ -581,9 +581,9 @@ function viewEvents() {
   if (day) body += '</ul>';
   if (list.length > eshow) body += `<button class="ghost" data-act="more-events">Show more (${list.length - eshow} left)</button>`;
   const fipsNow = me.county && me.county.fips, narrowed = q || ecat !== 'all';
-  if (!list.length) body = `<p class="empty">${loadState === 'loading' || (!pack && !eventsMeta && fipsNow && dirDone !== fipsNow) ? 'Loading the calendars…'
+  if (!list.length) body = `<p class="empty">${loadState === 'loading' || (!pack && !eventsMeta && fipsNow && (dirDone !== fipsNow || (dir && dir.fips === fipsNow && dir.cals.length && calFailed !== fipsNow))) ? 'Loading the calendars…'
     : !eventsMeta && fipsNow && (calFailed === fipsNow || !dir || dir.fips !== fipsNow) ? `The calendars for ${esc(hereName())} could not be read just now. <button class="near" data-act="refresh">Try again</button>`
-    : !eventsMeta ? (me.county ? `No event calendar is listed for ${esc(hereName())}. Your own plans show here. The Guide has links that search other event sites.` : 'Daylight covers United States counties. No calendar is listed for this place. Your own plans show here.')
+    : !eventsMeta ? (me.county ? `No event calendar is listed for ${esc(hereName())}. Your own plans show here. The Guide has links that search other event sites.` : me.outside ? 'Daylight covers United States counties. No calendar is listed for this place. Your own plans show here.' : 'The county for this place is not known yet. Your own plans show here.')
     : narrowed ? 'No events match. Clear the search or the category.' : range === 'all' ? 'No events are listed.' : 'No events in this period. Try a longer one.'}</p>`;
   const src = eventsMeta ? `<h2 class="sec">Where this comes from</h2>
     <p class="fine">${eventsMeta.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a> (${s.ok ? s.n : 'not reachable'}${s.liveAt ? ', live at ' + esc(clock(new Date(s.liveAt))) : ''})`).join(', ')}.
@@ -623,7 +623,7 @@ function viewGuide() {
   const hand = handoffs();
   const more = hand.length ? `<h2 class="sec lead">Other services</h2><p class="fine" style="margin:-4px 2px 2px">These links open other sites, most with ${esc(cityName())} already filled in. Daylight is not affiliated with them.</p>${hand.map(block).join('')}` : '';
   const waiting = !pack && !browse ? packFor(origin()) : null;      // this place has its own guide, and it has not arrived
-  const abroad = !me.county && me.outside ? '<p class="empty">Daylight covers United States counties. The map and the weather work here; the guide, the paper and the calendars do not.</p>' : '';
+  const abroad = !me.county && me.outside === placeKey(origin()) ? '<p class="empty">Daylight covers United States counties. The map and the weather work here; the guide, the paper and the calendars do not.</p>' : '';
   const foot = waiting ? (loadState === 'failed' ? `<p class="fine" style="margin-top:18px">The ${esc(waiting.name)} guide did not load. <button class="near" data-act="refresh">Try again</button></p>` : '')
     : `<p class="fine" style="margin-top:18px">${g.auto ? `${esc(g.name)} has not set up its own guide here yet. ${g.listed ? 'The local listings come from Wikidata, a public directory anyone can correct; the rest are national services.' : 'This one is built from national services.'}` : `Links go to the official pages of ${esc(g.name)} and the organizations named.`} Daylight is not affiliated with any of them.</p>`;
   return `${abroad}<h2 class="sec">Right now</h2>${nowCard}${next}${abroad ? '' : g.sections.map(block).join('') + more + foot}`;
@@ -676,6 +676,7 @@ function draw() {
   $('#mapwrap').hidden = !onMap;
   $('#view').hidden = onMap;
   if (ob) { if (!$('#pq')) { $('#view').innerHTML = viewWelcome(); loadCounties().catch(() => {}); } return; }
+  startWatch();                                    // the precise fix only while the map is the page on screen
   if (onMap) return showMap();
   const keep = $('#view').dataset.tab === tab ? $('#view').scrollTop : 0;
   $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? '' : `<h1 class="sr">${TAB_NAME[tab]}</h1>`}${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine()}</div>`;
@@ -756,7 +757,7 @@ async function countyFacts() {                     // official website, county s
     const pt = b.sc && /Point\(([-\d.]+) ([-\d.]+)\)/.exec(b.sc.value);
     if (pt) c.seatAt = [+(+pt[2]).toFixed(4), +(+pt[1]).toFixed(4)];
     if (b.wp) c.wiki = b.wp.value;
-    if (c.seatAt && me.town && me.town.mid && !browse) {      // opened on the middle of the county because this answer was slow: move to the county seat now
+    if (c.seatAt && me.town && me.town.mid && !browse && me.away && c.key === placeKey(me.town)) {      // opened on the middle of the county because this answer was slow: move to the county seat now
       delete me.town.mid; me.town.lat = c.seatAt[0]; me.town.lon = c.seatAt[1]; c.key = placeKey(me.town);
       save(); mapFresh = true; centered = true; getWeather().then((w) => { wx = w; renderSky(); }); loadData(true);
     }
@@ -1001,8 +1002,10 @@ function openAt(p, min, plus = 0) {              // is this place open at that t
 }
 function draftDay(plus, auto) {
   const t = now(), m = t.getHours() * 60 + t.getMinutes(), air = !plus && wx && wx.rough ? 'rainy' : 'outside', day = addDays(t, plus);      // today's weather says nothing about tomorrow
-  const parts = DAY.filter(([, , b]) => plus || m < b - 20).map(([name, , b, keys]) => ({ name, label: partLabel(name, day), use: true, k: 0, pid: null, keys: partKeys(name, keys, 0, air),
-    at: plus || m < DAY_AT[name] ? DAY_AT[name] : Math.min(b - 15, Math.ceil((m + 10) / 15) * 15) }));      // the part you are in starts from now
+  const parts = DAY.filter(([, , b]) => plus || m < b - 20).map(([name, , b, keys]) => {
+    const at = plus || m < DAY_AT[name] ? DAY_AT[name] : Math.min(b - 15, Math.ceil((m + 10) / 15) * 15);      // the part you are in starts from now
+    return { name, label: partLabel(name, day), use: true, k: 0, pid: null, keys: partKeys(name, keys, plus ? 0 : at, air), at };
+  });
   dayDraft = { plus, parts, made: Date.now(), auto: !!auto, day: dayKey() };
   if (!parts.length && !plus) draftDay(1, true);       // today is over: plan tomorrow
 }
@@ -1149,7 +1152,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 32;
+const APP_V = 33;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1299,7 +1302,7 @@ let dir = null, rooms = null, autoScope = 'local';
 async function countyDir() {        // the ready-made directory for this county (tools/build_directory.py): who is here, and whose news a phone can read
   const c = me.county, fips = c && c.fips;
   if (!c || pack) return null;
-  if (dir && dir.fips === fips) return dir;
+  if (dir && dir.fips === fips) { dirDone = fips; return dir; }
   let d = null;
   try {
     const r = await fetch(`data/dir/${fips}.json`);
@@ -1322,7 +1325,8 @@ async function autoCalendars() {    // what's on, from the calendars this county
   if (eventsMeta && eventsMeta.auto === c.fips && Date.now() - eventsMeta.readAt < 3 * 3600e3) return;
   let j = null;
   try { j = await fetchJSON(`data/cal/${c.fips}.json`, {}, 10000); calFailed = ''; } catch { calFailed = c.fips; if (tab === 'events' && $('#sheet').hidden && !typingNow()) render(); return; }
-  if (!me.county || me.county.fips !== c.fips || pack || !j || !Array.isArray(j.events)) return;
+  if (!j || !Array.isArray(j.events)) { calFailed = c.fips; if (tab === 'events' && $('#sheet').hidden && !typingNow()) render(); return; }
+  if (!me.county || me.county.fips !== c.fips || pack) return;
   eventsMeta = { at: j.at, auto: c.fips, readAt: Date.now(), sources: (j.sources || []).filter((s) => /^https:\/\//.test(s.url || '')).map((s) => ({ ...s, ok: true })) };
   setEvents(j.events.filter((e) => e && e.t && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(e.s || '') && /^https:\/\//.test(e.u || '')).map((e) => {
     const hit = e.lat == null && e.v ? placeByName.get(normName(e.v)) : null;       // no coordinates given: match the venue to a place on the map
@@ -1428,7 +1432,7 @@ async function verseOfDay() {      // Proverbs: the chapter is the day of the mo
 function printPaper(force) {       // gather everything at once; a source that fails just leaves its space out
   if (paperJob) return paperJob;
   if (!force && paper && paper.key === paperKey() && Date.now() - paper.at < 30 * 60000) return Promise.resolve();
-  const cfg = paperConf(), c = paperSpot(), key = paperKey(), safe = (p) => p.catch(() => null), had = !force && paper && paper.key === key ? paper : null;      // had: today's edition, already printed   // the key is fixed now: the place can change while the sources answer
+  const cfg = paperConf(), c = paperSpot(), key = paperKey(), safe = (p) => p.catch(() => null), was = paper, had = !force && paper && paper.key === key ? paper : null;      // had: today's edition, already printed   // the key is fixed now: the place can change while the sources answer
   paperJob = (cfg.auto ? autoNews().catch(() => []) : Promise.resolve(cfg.news)).then((news) => { cfg.news = news; return Promise.all([
     Promise.all(cfg.news.map((s) => safe(wpPosts(s)))), safe(nwsReport(c)), safe(dayNumbers(c)), safe(airNow(c)),
     cfg.river ? safe(riverNow(cfg.river)) : null, cfg.tide ? safe(tidesToday(cfg.tide)) : null, me.verse === false ? null : had && had.verse ? had.verse : safe(verseOfDay()),
@@ -1440,7 +1444,7 @@ function printPaper(force) {       // gather everything at once; a source that f
       paperNone = '';
       paper = { key, at: Date.now(), posts: got, scope: cfg.auto ? autoScope : 'local', missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse, fema, quakes };
       writeJSON(K_PAPER, paper);
-    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if (tab === 'paper' && $('#sheet').hidden) render(); else { markTabs(); renderSky(); } });
+    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if (tab === 'paper' && $('#sheet').hidden && (paper !== was || paperNone === key)) render(); else { markTabs(); renderSky(); } });      // nothing new: the page stays as it is, or it would ask again without end
   return paperJob;
 }
 function moonText(d) {
@@ -2215,7 +2219,12 @@ const ACTIONS = {
   'plan-day': () => {                // late in the evening, the day to plan is tomorrow. A draft you were just working on is kept
     const t = now();
     const m = t.getHours() * 60 + t.getMinutes();
-    if (!dayDraft || Date.now() - dayDraft.made > 30 * 60000 || dayDraft.day !== dayKey() || (!dayDraft.plus && dayDraft.parts.some((x) => x.at < m))) draftDay(m >= 1290 ? 1 : 0, m >= 1290);
+    const old = dayDraft, stale = !old || Date.now() - old.made > 30 * 60000 || old.day !== dayKey(), late = !stale && !old.plus && old.parts.some((x) => x.at < m);
+    if (stale || late) draftDay(m >= 1290 ? 1 : 0, m >= 1290);
+    if (late && !dayDraft.plus) for (const x of dayDraft.parts) {      // a time has passed, so the times are set again: what you had picked for each part stays
+      const o = old.parts.find((y) => y.name === x.name);
+      if (o && o.keys.join() === x.keys.join()) Object.assign(x, { k: o.k, pid: o.pid, use: o.use });
+    }
     daySheet();
   },
   'day-when': (el) => { draftDay(+el.dataset.plus); daySheet(); },
@@ -2273,7 +2282,7 @@ const ACTIONS = {
     me.plans.push({ id: 'm' + uid(), mine: true, ...invite });
     invite = null; save(); history.replaceState(null, '', location.pathname + location.search); closeSheet(); tab = 'mine'; render(); toast('Added to your plans');
   },
-  refresh: async () => { closeSheet(); toast('Refreshing…'); if (eventsMeta && eventsMeta.auto) eventsMeta.readAt = 0; dropKey(K_WEATHER); getWeather().then((w) => { wx = w; renderSky(); }); await loadData(true, true); await refreshLive(true); printPaper(true); toast(loadOk && loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Showing what was saved."); },
+  refresh: async () => { closeSheet(); toast('Refreshing…'); me.outside = ''; if (eventsMeta && eventsMeta.auto) eventsMeta.readAt = 0; dropKey(K_WEATHER); getWeather().then((w) => { wx = w; renderSky(); }); await loadData(true, true); await refreshLive(true); printPaper(true); toast(loadOk && loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Showing what was saved."); },
   export: () => download(`daylight-backup-${dayKey()}.json`, JSON.stringify(me, null, 1), 'application/json'),
   erase: () => { if (!confirm('Erase your circles, plans, notes, saved places and visits from this browser? This cannot be undone.')) return; const t = me.town; me = freshMe(); me.town = t; save(); closeSheet(); render(); toast('Erased'); },
 };
