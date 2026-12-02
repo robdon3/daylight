@@ -1,0 +1,44 @@
+# Sundays: rebuilds the directory for every county: who is there (from Wikidata), whose news a phone can read, and
+# what their calendars list for the month ahead. Wednesdays: re-reads just the calendars.
+# The script leaves things alone if a source has a bad day, and the job commits only what changed.
+name: Refresh county directory
+on:
+  schedule:
+    - cron: '23 6 * * 0'
+    - cron: '37 9 * * 3'
+  workflow_dispatch:
+    inputs:
+      events_only:
+        description: Only re-read the calendars
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: refresh-directory
+  cancel-in-progress: false
+jobs:
+  directory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build
+        run: |
+          if [ "${{ github.event.schedule }}" = "37 9 * * 3" ] || [ "${{ inputs.events_only }}" = "true" ]; then
+            python3 tools/build_directory.py --only-events || echo "The calendars were not all read; keeping what is on file."
+          else
+            python3 tools/build_directory.py || echo "The build did not finish cleanly; keeping what is on file."
+          fi
+      - name: Commit if anything changed
+        run: |
+          git config user.name "daylight-data"
+          git config user.email "daylight-data@users.noreply.github.com"
+          git add data/dir data/cal data/newsrooms.json
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -m "Refresh county directory"
+          git pull --rebase origin main
+          git push origin HEAD:main

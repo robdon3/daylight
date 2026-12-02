@@ -10,7 +10,7 @@ A companion for where you live: the places, the people and what's happening, on 
   filters it to an idea: tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
   or ZIP to go there. Save places, keep notes, share a place by link.
 - **Paper.** A daily front page for the county, laid out like a newspaper: the National Weather Service forecast and
-  alerts, local news where a newsroom is connected, today's agenda, a numbers box (weather, air, sun and moon, river
+  alerts, local, regional and statewide news from the newsrooms a phone can read, today's agenda, a numbers box (weather, air, sun and moon, river
   gauge, tides), federal disaster declarations and a verse. Nobody writes it: it is assembled on the phone from the
   sources named under each item. Share the edition by link.
 - **Happening.** What is on today, tomorrow and this weekend, from the calendars that publish a feed, plus your own plans.
@@ -24,9 +24,23 @@ The original Daylight game (five small missions a day) is still here, under Mine
 ## Where it works
 
 Every county in the United States has an automatic edition: places read live from OpenStreetMap, the paper built from
-national services (National Weather Service, USGS, FEMA, Open-Meteo), and a guide built from the county's official
-website and national services. `data/us-counties.json` is the list of counties, built by `tools/build_counties.py` from
-Census Bureau files.
+national services (National Weather Service, USGS, FEMA, Open-Meteo) plus whatever news can be read for that county,
+and a guide built from the county's own institutions and national services. `data/us-counties.json` is the list of
+counties, built by `tools/build_counties.py` from Census Bureau files.
+
+News, events and links for a county come from a directory built ahead of time by `tools/build_directory.py`:
+
+- `data/dir/<FIPS>.json` lists the county's newsrooms, towns, schools, libraries, hospitals and sights with their official
+  websites, taken from Wikidata, and names the ones whose recent posts a phone can read directly (a WordPress site's
+  public post list). Those become the county's news, local government, school and library items in the paper.
+- `data/cal/<FIPS>.json` is what those institutions' event calendars list for the month ahead, boiled down to a few
+  hundred bytes an event (the calendars' own feeds run to half a megabyte, too much to ask of a phone).
+- `data/newsrooms.json` lists statewide and regional newsrooms that answer the same way. A county with nothing readable
+  of its own gets the nearest regional newsroom and its state's, with stories that name the county or its towns first.
+
+Coverage is uneven: a county whose newsrooms don't publish a readable list, or that Wikidata knows little about, falls
+back to regional and statewide news. Nothing is scraped and nothing is rewritten; every item is a headline, its opening
+line and a link to the original.
 
 Arlington County, Virginia also has a full pack: its library, school and community calendars, local newsrooms, farmers
 markets, bikeshare docks and a guide to County services. [docs/county-pack.md](docs/county-pack.md) describes the format,
@@ -47,6 +61,8 @@ back to the front, and every five minutes while it stays open.
 | Library events | Re-read every hour | A scheduled job on GitHub (`.github/workflows/refresh-data.yml`), because the library's calendar only answers servers |
 | Bikeshare docks | Live when you open a dock | Capital Bikeshare's open feed |
 | Places on the map | Rebuilt every Monday | The same scheduled job |
+| Each county's directory of newsrooms and links | Rebuilt every Sunday | A second scheduled job (`.github/workflows/refresh-directory.yml`) |
+| Events outside Arlington | Re-read every Sunday and Wednesday | The same second job |
 | The app itself | Checks `version.json` on open and every ten minutes, and reloads itself when a newer one is out | GitHub Pages |
 
 The Paper tab shows a dot when there are stories you haven't read or a weather alert is active, and marks items that are

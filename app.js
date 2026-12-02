@@ -266,7 +266,7 @@ function setPlaces(rows) {
 const withTimes = (e) => {
   const S = parseLocal(e.s);
   const E = e.e ? parseLocal(e.e) : e.ad ? addDays(S, 1) : new Date(S.getTime() + (e.mine ? 5400e3 : 3600e3));
-  return { ...e, S, E: E > S ? E : new Date(S.getTime() + 3600e3), off: /^\W*(cancel+ed|postponed)\b/i.test(e.t || '') };
+  return { ...e, S, E: E > S ? E : new Date(S.getTime() + 3600e3), off: /(^\W*|\s[–—-]\s*)(cancel+ed|postponed)\b/i.test(e.t || '') };
 };
 function setEvents(rows) { events = (rows || []).map(withTimes); }
 function overpass(q, timeout) {   // ask one map server; if it is slow or down, ask the next too. First good answer wins
@@ -341,9 +341,13 @@ function loadData(force) {         // one load at a time; picks the pack for whe
         setPlaces(pl.places); setEvents(ev && ev.events);
         if (!me.county || me.county.fips !== p.fips) { me.county = { fips: p.fips, name: p.name, st: p.st, state: p.admin, lat: p.center[0], lon: p.center[1], key: placeKey(o) }; save(); countyFacts(); }
       } else {
-        pack = null; guide = null; paperCfg = null; eventsMeta = null;
-        if (!browse) resolveCounty().then(() => { if ($('#sheet').hidden && !typingNow()) render(); printPaper().then(() => { markTabs(); }); });
-        setPlaces(await liveRows(o)); setEvents([]); liveSpot = { lat: o.lat, lon: o.lon };
+        pack = null; guide = null; paperCfg = null;
+        const same = eventsMeta && eventsMeta.auto && me.county && eventsMeta.auto === me.county.fips;
+        if (!same) eventsMeta = null;
+        const who = browse ? null : resolveCounty().then(() => { newsrooms(); if ($('#sheet').hidden && !typingNow()) render(); printPaper().then(() => { markTabs(); }); return countyDir(); });
+        let rows;
+        try { rows = await liveRows(o); } finally { if (who) who.then(autoCalendars).catch(() => {}); }      // even if the map servers are down, the calendar is ours to read
+        setPlaces(rows); if (!same) setEvents([]); liveSpot = { lat: o.lat, lon: o.lon };
       }
       loadedFor = key; loadState = 'ready'; liveAt = 0;
     } catch (e) { loadState = places.length ? 'ready' : 'failed'; }
@@ -505,10 +509,10 @@ function viewEvents() {
   }
   if (day) body += '</ul>';
   if (list.length > eshow) body += `<button class="ghost" data-act="more-events">Show more (${list.length - eshow} left)</button>`;
-  if (!list.length) body = `<p class="empty">${loadState === 'loading' ? 'Loading the calendars…' : !pack ? `No public calendar is connected for ${esc(hereName())} yet. Your own plans show here, and the links below search the big event sites.` : 'Nothing listed for this window. Try a wider one.'}</p>`;
+  if (!list.length) body = `<p class="empty">${loadState === 'loading' ? 'Loading the calendars…' : !eventsMeta ? `No calendar in ${esc(hereName())} publishes a list a phone can read yet. Your own plans show here, and the links below search the big event sites.` : 'Nothing listed for this window. Try a wider one.'}</p>`;
   const src = eventsMeta ? `<h2 class="sec">Where this comes from</h2>
     <p class="fine">${eventsMeta.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a> (${s.ok ? s.n : 'not reachable'}${s.liveAt ? ', live at ' + esc(clock(new Date(s.liveAt))) : ''})`).join(', ')}.
-    Calendars marked live were read by your phone just now; the others were last read ${esc(new Date(eventsMeta.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.
+    ${eventsMeta.sources.some((s) => s.liveAt) ? 'Calendars marked live were read by your phone just now; the others were last read' : 'Last read'} ${esc(new Date(eventsMeta.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.
     Always check the organizer's page before you go. <span class="ev" data-act="refresh" style="text-decoration:underline;cursor:pointer">Refresh now</span></p>` : '';
   const cals = (guide || countyGuide()).calendars || [];
   const more = cals.length ? `<h2 class="sec">More calendars <span>open on their own sites</span></h2><ul class="rows">${cals.map(linkRow).join('')}</ul>` : '';
@@ -536,7 +540,7 @@ function viewGuide() {
   const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
   const hand = handoffs();
   const more = hand.length ? `<h2 class="sec lead">Hand it off</h2><p class="fine" style="margin:-4px 2px 2px">Each of these opens another service with ${esc(cityName())} filled in. Daylight has no ties to them and passes nothing else along.</p>${hand.map(block).join('')}` : '';
-  const foot = `<p class="fine" style="margin-top:18px">${g.auto ? `${esc(g.name)} has not set up its own guide here yet, so this one is built from national services.` : `Links go to the official pages of ${esc(g.name)} and the organizations named.`} Daylight is not affiliated with any of them.</p>`;
+  const foot = `<p class="fine" style="margin-top:18px">${g.auto ? `${esc(g.name)} has not set up its own guide here yet. ${g.listed ? 'The local listings come from Wikidata, a public directory anyone can correct; the rest are national services.' : 'This one is built from national services.'}` : `Links go to the official pages of ${esc(g.name)} and the organizations named.`} Daylight is not affiliated with any of them.</p>`;
   return `<h2 class="sec">Right now</h2>${nowCard}${next}${g.sections.map(block).join('')}${more}${foot}`;
 }
 function viewMine() {
@@ -726,15 +730,25 @@ function countyGuide() {
   const glance = c ? [c.site && { t: 'Official county website', d: c.site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), u: c.site },
     { t: `About ${c.name}`, d: [c.seat ? `County seat: ${c.seat}.` : '', c.pop ? `About ${c.pop.toLocaleString()} people.` : ''].filter(Boolean).join(' '),
       u: c.wiki || `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(`${c.name}, ${c.state}`)}` }].filter(Boolean) : [];
-  return { auto: true, name: hereName(), sections: [
+  const mine = c && dir && dir.fips === c.fips ? dir.links : {}, host = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '');
+  const group = (t, key, n, near) => (mine[key] && mine[key].length ? { t, items: mine[key].filter((x) => /^https?:\/\//.test(x[1])).slice(0, n).map(([name, u]) => ({ t: name, d: host(u), u, near })) } : null);
+  const press = c && rooms ? roomsNear(rooms, c, o) : { state: [], region: [] };
+  const news = [...(mine.news || []).filter((x) => /^https?:\/\//.test(x[1])).slice(0, 6).map(([name, u]) => ({ t: name, d: host(u), u })),
+    ...press.region.slice(0, 1).map((r) => ({ t: r[0], d: 'Regional news', u: r[1] })), ...press.state.slice(0, 1).map((r) => ({ t: r[0], d: `Statewide news, ${c.state}`, u: r[1] }))]
+    .filter((x, i, all) => all.findIndex((y) => host(y.u) === host(x.u)) === i);
+  return { auto: true, listed: Object.keys(mine).length > 0, name: hereName(), sections: [
     glance.length ? { t: `${c.name} at a glance`, items: glance } : null,
+    news.length ? { t: 'Local news', items: news } : null,
+    group('Cities and towns', 'towns', 8), group('Schools and colleges', 'schools', 6), group('Libraries', 'library', 4, 'library'),
+    group('Hospitals', 'health', 5), group('Things to see', 'see', 6), group('Getting around', 'go', 3),
     { t: 'Get things done', items: [
+      c && c.state ? { t: `${c.state} state services`, d: 'Licenses, taxes, benefits and the state\'s agencies.', u: `https://www.usa.gov/states/${c.state.toLowerCase().replace(/[^a-z]+/g, '-')}` } : null,
       { t: 'Find your local governments', d: 'City, county and state offices for your address.', u: 'https://www.usa.gov/local-governments', near: 'townhall' },
       { t: 'Driver’s license and registration', d: 'Your state’s motor vehicle office.', u: 'https://www.usa.gov/state-motor-vehicle-services' },
       { t: 'Register to vote', d: 'Check or update your registration.', u: 'https://vote.gov/' },
       { t: 'Benefits and help', d: 'Food, housing, health and money programs.', u: 'https://www.usa.gov/benefits' },
       { t: 'Help near you: 211', d: 'Local help with food, rent and bills.', u: 'https://211.org/' },
-      { t: 'Library', d: 'Find the nearest branch on the map.', u: `https://www.google.com/search?q=${encodeURIComponent(`${hereName()} public library`)}`, near: 'library' }] },
+      { t: 'Library', d: 'Find the nearest branch on the map.', u: `https://www.google.com/search?q=${encodeURIComponent(`${hereName()} public library`)}`, near: 'library' }].filter(Boolean) },
     { t: 'Safety', items: [
       { t: 'Emergency: call 911', u: 'tel:911' },
       { t: 'Crisis line: call or text 988', u: 'tel:988' },
@@ -862,16 +876,16 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 14;
+const APP_V = 15;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const typingNow = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement || {}).tagName);
 
 async function tribeLive(src) {    // a calendar that publishes The Events Calendar's JSON feed and lets a browser read it
-  const out = [], until = dayKey(addDays(now(), 60));
-  for (let page = 1; page <= 3; page++) {
-    const q = new URLSearchParams({ per_page: 50, page, start_date: 'now', end_date: `${until} 23:59:59`, via: location.host });
+  const out = [], until = dayKey(addDays(now(), src.live.days || 60));
+  for (let page = 1; page <= (src.live.pages || 3); page++) {
+    const q = new URLSearchParams({ per_page: src.live.per || 50, page, start_date: 'now', end_date: `${until} 23:59:59`, via: location.host });
     const j = await fetchJSON(`${src.live.base}/wp-json/tribe/events/v1/events?${q}`, {}, 10000);
     for (const r of j.events || []) {
       const v = r.venue && !Array.isArray(r.venue) ? r.venue : {};
@@ -976,13 +990,103 @@ const paperConf = () => paperCfg || (me.county ? { auto: true, title: 'THE DAYLI
 const paperSpot = () => (pack ? { lat: pack.center[0], lon: pack.center[1] } : { lat: +origin().lat.toFixed(2), lon: +origin().lon.toFixed(2) });
 const paperKey = () => `${pack ? pack.id : me.county ? me.county.fips : liveKey(paperSpot())}|${dayKey()}|${me.verse === false ? 0 : 1}`;
 
+const WIRE = /\/(sports|national|us-world|world|entertainment|nexstar|ap-[a-z]|video|contests?|sponsored|press-releases?|bestreviews|reviews|horoscopes?|automotive|lottery|weather-blog|podcasts?)[-\/]/i;
 async function wpPosts(src) {      // a WordPress site's own public post list
-  const rows = await fetchJSON(`${src.rest}/wp-json/wp/v2/posts?per_page=${(src.n || 4) * 2}&_fields=title,link,date_gmt,excerpt${src.query ? '&' + src.query : ''}&via=${encodeURIComponent(location.host)}`, {}, 8000);   // "via" keeps a shared cache from handing us an answer addressed to another site
+  const n = src.n || 4, via = `&via=${encodeURIComponent(location.host)}`;   // "via" keeps a shared cache from handing us an answer addressed to another site
+  const url = (extra, per) => `${src.rest}/wp-json/wp/v2/posts?per_page=${per}&_fields=title,link,date_gmt,excerpt${src.query ? '&' + src.query : ''}${extra}${via}`;
+  const [rows, found] = await Promise.all([fetchJSON(url('', src.tv ? 30 : n * 2), {}, 8000),
+    src.search ? fetchJSON(url('&search=' + encodeURIComponent(src.search), 6), {}, 8000).catch(() => []) : []]);
   const skip = src.skip ? new RegExp(src.skip, 'i') : null, oldest = Date.now() - (src.days || 7) * 864e5;
-  return rows.map((p) => ({ t: plain(p.title && p.title.rendered), x: firstSentences(plain(p.excerpt && p.excerpt.rendered)), u: p.link,
-    at: Date.parse(p.date_gmt + 'Z'), src: src.name, role: src.role }))
-    .filter((p) => p.t && /^https:\/\//.test(p.u || '') && p.at > oldest && !(skip && skip.test(p.t))).slice(0, src.n || 4);
+  const shape = (p) => ({ t: plain(p.title && p.title.rendered), x: firstSentences(plain(p.excerpt && p.excerpt.rendered)), u: p.link,
+    at: Date.parse(p.date_gmt + 'Z'), src: src.name, role: src.role });
+  const junk = src.prefer ? /\/(contests?|giveaways?|sponsored|classifieds?|obituar(y|ies)|horoscopes?|press-releases?)[-\/]|^(win |sponsored|giveaway|photos?:|asking eric|dear abby|ask amy|horoscopes?|today in history|crossword|letters?( to the editor)?:|editorial:|column:|obituar)/i : null;   // found sources are not hand-tuned, so drop the obvious non-news
+  const spanish = (t) => /[¿¡]/.test(t) || (t.match(/\b(de|del|los|las|el|por|para|con|una|que|cómo|años|sus)\b/gi) || []).length >= 3;   // bilingual newsrooms post each story twice; the pages here are in English
+  const ok = (p) => p.t && /^https:\/\//.test(p.u || '') && !(skip && skip.test(p.t)) && !(junk && (junk.test(p.u) || junk.test(p.t) || spanish(p.t)));
+  let list = rows.map(shape).filter((p) => ok(p) && p.at > oldest);
+  if (src.tv) {                                      // a station's feed mixes in national wire copy and sports: keep what it files as local
+    const local = list.filter((p) => /\/local/i.test(p.u.replace(/^https?:\/\/[^/]+/, '')));      // in the path, not the station's own address
+    list = local.length >= 2 ? local : list.filter((p) => !WIRE.test(p.u));
+  }
+  if (src.prefer) {                                  // stories that name this county or its towns go first
+    const hit = (p) => (src.prefer.test(`${p.t} ${p.x}`) ? 1 : 0);
+    const more = (Array.isArray(found) ? found : []).map(shape).filter((p) => ok(p) && p.at > Date.now() - 30 * 864e5 && hit(p) && !list.some((q) => q.u === p.u));
+    list = [...more, ...list].sort((x, y) => hit(y) - hit(x) || y.at - x.at);
+  }
+  return list.slice(0, n);
 }
+
+// ---- a paper for any county: the county's own readable newsrooms, the nearest regional one, and a statewide one
+let dir = null, rooms = null, autoScope = 'local';
+async function countyDir() {        // the ready-made directory for this county (tools/build_directory.py): who is here, and whose news a phone can read
+  const c = me.county, fips = c && c.fips;
+  if (!c || pack) return null;
+  if (dir && dir.fips === fips) return dir;
+  let d = null;
+  try {
+    const r = await fetch(`data/dir/${fips}.json`);
+    if (r.status === 404) d = {};                    // nothing is listed for this county
+    else if (r.ok) d = await r.json();
+  } catch { /* offline or cut short: ask again next time rather than remember an empty answer */ }
+  if (!me.county || me.county.fips !== fips) return null;
+  const got = { fips, links: (d && d.links) || {}, feeds: (d && d.feeds) || [], cals: (d && d.cals) || [] };
+  if (!d) return got;
+  dir = got;
+  if (tab === 'guide' && $('#sheet').hidden && !typingNow()) render();
+  return dir;
+}
+async function autoCalendars() {    // what's on, from the calendars this county's own institutions publish; read ahead of time by the build job into one small file
+  const c = me.county;
+  if (eventsMeta && eventsMeta.auto && (!c || eventsMeta.auto !== c.fips)) { eventsMeta = null; setEvents([]); }      // you crossed into another county: its neighbor's events do not come along
+  if (pack || !c || !dir || dir.fips !== c.fips || !dir.cals.length) return;
+  if (eventsMeta && eventsMeta.auto === c.fips && Date.now() - eventsMeta.readAt < 3 * 3600e3) return;
+  let j = null;
+  try { j = await fetchJSON(`data/cal/${c.fips}.json`, {}, 10000); } catch { return; }
+  if (!me.county || me.county.fips !== c.fips || pack || !j || !Array.isArray(j.events)) return;
+  eventsMeta = { at: j.at, auto: c.fips, readAt: Date.now(), sources: (j.sources || []).filter((s) => /^https:\/\//.test(s.url || '')).map((s) => ({ ...s, ok: true })) };
+  setEvents(j.events.filter((e) => e && e.t && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(e.s || '') && /^https:\/\//.test(e.u || '')).map((e) => {
+    const hit = e.lat == null && e.v ? placeByName.get(normName(e.v)) : null;       // no coordinates given: match the venue to a place on the map
+    return { ...e, c: ECAT[e.c] ? e.c : 'community', ...(hit ? { lat: hit.lat, lon: hit.lon } : {}) };
+  }));
+  if ($('#sheet').hidden && !typingNow()) { if (tab === 'map') { drawMarkers(); renderDeck(); } else render(); }
+}
+async function newsrooms() {        // statewide and regional newsrooms, checked by the same script
+  if (!rooms) { try { rooms = (await fetchJSON('data/newsrooms.json', {}, 8000)).rooms || []; } catch { return []; } }
+  return rooms;
+}
+function roomsNear(all, c, o) {     // the regional newsrooms worth reading from here, nearest first, and the statewide ones
+  const state = all.filter((r) => r[3] === 's' && r[2] === c.st);
+  const far = all.filter((r) => r[3] === 'r').map((r) => [km(o.lat, o.lon, r[4], r[5]), r]).sort((x, y) => x[0] - y[0]);
+  let region = far.filter(([d, r]) => d < 180 && (r[2] === c.st || d < 65)).map(([, r]) => r);      // a station across the state line only if it is close
+  if (!region.length && !state.length) region = far.filter(([, r]) => r[2] === c.st).slice(0, 1).map(([, r]) => r);
+  return { state, region };
+}
+async function autoNews() {
+  const c = me.county;
+  if (!c) return [];
+  const [d, all] = await Promise.all([countyDir(), newsrooms()]);
+  if (!me.county || me.county.fips !== c.fips) return [];
+  const o = paperSpot(), town = cityName();
+  const words = [c.name, c.seat, town].filter((w) => w && w.length > 3).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const prefer = words.length ? new RegExp(`\\b(${[...new Set(words)].join('|')})\\b`, 'i') : null;
+  const out = [], hosts = new Set(), left = { news: 3, gov: 2, library: 1, schools: 1 };
+  const add = (name, rest, role, extra) => {
+    const h = rest.replace(/^https?:\/\/(www\.)?/, '');
+    if (hosts.has(h)) return false;
+    hosts.add(h); out.push({ name, rest, role, prefer, ...extra });
+    return true;
+  };
+  for (const [name, rest, role, kind] of (d ? d.feeds : [])) {
+    if (!(left[role] > 0)) continue;
+    if (add(name, rest, role, role === 'news' ? { n: 4, tv: kind === 'tv', days: kind === 'tv' ? 3 : 7 } : { n: 2, days: 30 })) left[role]--;
+  }
+  const local = out.some((s) => s.role === 'news'), { state, region } = roomsNear(all, c, o);
+  for (const r of region.slice(0, 1)) add(r[0], r[1], local ? 'region' : 'news', { n: local ? 3 : 5, tv: r[6] === 'tv', days: 3, search: c.name });
+  const front = out.some((s) => s.role === 'news');                 // with nothing nearer, the statewide newsroom is the front page
+  for (const r of state.slice(0, 1)) add(r[0], r[1], front ? 'state' : 'news', { n: front ? 3 : 5, days: front ? 7 : 14, search: c.name });
+  autoScope = local ? 'local' : front ? 'region' : 'state';
+  return out;
+}
+
 async function nwsReport(c) {      // the National Weather Service forecast and any active alerts (United States only)
   const pt = await fetchJSON(`https://api.weather.gov/points/${c.lat.toFixed(4)},${c.lon.toFixed(4)}`, {}, 9000);
   const [fc, al] = await Promise.all([fetchJSON(pt.properties.forecast, {}, 9000),
@@ -1043,16 +1147,18 @@ async function verseOfDay() {      // Proverbs: the chapter is the day of the mo
 function printPaper(force) {       // gather everything at once; a source that fails just leaves its space out
   if (paperJob) return paperJob;
   if (!force && paper && paper.key === paperKey() && Date.now() - paper.at < 30 * 60000) return Promise.resolve();
-  const cfg = paperConf(), c = paperSpot(), safe = (p) => p.catch(() => null);
-  paperJob = Promise.all([Promise.all(cfg.news.map((s) => safe(wpPosts(s)))), safe(nwsReport(c)), safe(dayNumbers(c)), safe(airNow(c)),
+  const cfg = paperConf(), c = paperSpot(), key = paperKey(), safe = (p) => p.catch(() => null);   // the key is fixed now: the place can change while the sources answer
+  paperJob = (cfg.auto ? autoNews().catch(() => []) : Promise.resolve(cfg.news)).then((news) => { cfg.news = news; return Promise.all([
+    Promise.all(cfg.news.map((s) => safe(wpPosts(s)))), safe(nwsReport(c)), safe(dayNumbers(c)), safe(airNow(c)),
     cfg.river ? safe(riverNow(cfg.river)) : null, cfg.tide ? safe(tidesToday(cfg.tide)) : null, me.verse === false ? null : safe(verseOfDay()),
-    me.county ? safe(femaRecent(me.county.fips)) : null, safe(quakesNear(c))])
+    me.county ? safe(femaRecent(me.county.fips)) : null, safe(quakesNear(c))]); })
     .then(([posts, nws, nums, aqi, river, tide, verse, fema, quakes]) => {
       const got = posts.filter(Boolean).flat();
-      if (!got.length && !nws && !nums && paper && paper.key === paperKey()) return;      // offline: keep the edition you have
-      paper = { key: paperKey(), at: Date.now(), posts: got, missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse, fema, quakes };
+      if (key !== paperKey()) return;                                                      // you moved on while it was printing
+      if (!got.length && !nws && !nums && paper && paper.key === key) return;             // offline: keep the edition you have
+      paper = { key, at: Date.now(), posts: got, scope: cfg.auto ? autoScope : 'local', missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse, fema, quakes };
       writeJSON(K_PAPER, paper);
-    }).finally(() => { paperJob = null; if (tab === 'paper' && $('#sheet').hidden) render(); else { markTabs(); renderSky(); } });
+    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if (tab === 'paper' && $('#sheet').hidden) render(); else { markTabs(); renderSky(); } });
   return paperJob;
 }
 function moonText(d) {
@@ -1129,23 +1235,26 @@ function viewPaper() {
 
   const list = (role) => by(role).map((x) => item(x)).join('');
   const headlines = `https://news.google.com/search?q=${encodeURIComponent(`"${hereName()}" ${me.county ? me.county.state : ''}`)}&hl=en-US&gl=US&ceid=US:en`;
-  const none = !p.posts.length ? `<p>${cfg.news && cfg.news.length ? 'The newsrooms could not be reached just now. The rest of the page is current.' : `No newsroom is connected for ${esc(hereName())} yet, so this edition carries the weather, the numbers and your own plans.`}
+  const none = !p.posts.length ? `<p>${cfg.news && cfg.news.length ? 'The newsrooms could not be reached just now. The rest of the page is current.' : `No newsroom could be read for ${esc(hereName())} this time, so this edition carries the weather, the numbers and your own plans.`}
     <a class="ev" href="${esc(headlines)}" target="_blank" rel="noopener">Search today's headlines</a>${me.county && me.county.site ? ` · <a class="ev" href="${esc(me.county.site)}" target="_blank" rel="noopener">official county site</a>` : ''}</p>` : '';
   const fema = p.fema && p.fema.length ? sec('DISASTER DECLARATIONS · PAST YEAR', p.fema.map((d) => `<p><b>${esc(d.type)}.</b> ${esc(d.title)}, declared ${esc(new Date(d.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}. <span class="src">FEMA</span></p>`).join('')) : '';
   const verse = p.verse ? sec(`VERSE · ${p.verse.ref.toUpperCase()}`, `<p class="verse">“${esc(p.verse.text)}”</p><p class="src">World English Bible</p>`) : '';
   return `<article class="paper">${mast}${status}
     ${sec(`LOCAL WEATHER · ${dayName}`, weather)}
     ${lead ? sec('LEAD', item(lead, true)) : sec('LEAD', none)}
-    ${sec(`NEWS · ${(pack ? pack.name.replace(/ County$/, '') : 'LOCAL').toUpperCase()}`, rest.map((x) => item(x)).join(''))}
+    ${sec(`NEWS · ${(pack ? pack.name.replace(/ County$/, '') : p.scope === 'region' ? 'THE REGION' : p.scope === 'state' && me.county ? me.county.state : hereName().replace(/ County$/, '')).toUpperCase()}`, rest.map((x) => item(x)).join(''))}
+    ${sec('AROUND THE REGION', list('region'))}
+    ${sec(me.county && me.county.state ? me.county.state.toUpperCase() : 'STATE', list('state'))}
     ${agenda(`TODAY · ${dayName}`, rangeOf('today'))}
     ${agenda(`TOMORROW · ${tomorrow.toLocaleDateString([], { weekday: 'long' }).toUpperCase()}`, rangeOf('tomorrow'))}
     ${sec('THE NUMBERS', numsBox)}
     ${fema}
+    ${sec('FROM TOWN AND COUNTY', list('gov'))}
     ${sec('SCHOOLS', list('schools'))}
     ${sec('LIBRARY', list('library'))}
     ${sec('AROUND TOWN', list('features'))}
     ${verse}
-    <footer class="colophon">${p.missing && p.missing.length ? `Not reached this time: ${esc(p.missing.join(', '))}. ` : ''}Nobody wrote this edition. It was assembled on your phone at ${esc(clock(new Date(p.at)))} from the sources named; headlines and opening lines belong to them, and every item opens the original.
+    <footer class="colophon">${p.missing && p.missing.length ? `Not reached this time: ${esc(p.missing.join(', '))}. ` : ''}Updated ${esc(clock(new Date(p.at)))}. Each item comes from the source named beside it. Tap one to read it there.
       <button class="ghost" data-act="paper-refresh">Fetch the latest</button></footer>
   </article>`;
 }
@@ -1640,7 +1749,7 @@ const ACTIONS = {
     me.plans.push({ id: 'm' + uid(), mine: true, ...invite });
     invite = null; save(); history.replaceState(null, '', location.pathname + location.search); closeSheet(); tab = 'mine'; render(); toast('Added to your plans');
   },
-  refresh: async () => { closeSheet(); toast('Refreshing…'); localStorage.removeItem(K_LIVE); await loadData(true); await refreshLive(true); printPaper(true); toast(loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Try again later."); },
+  refresh: async () => { closeSheet(); toast('Refreshing…'); localStorage.removeItem(K_LIVE); if (eventsMeta && eventsMeta.auto) eventsMeta.readAt = 0; await loadData(true); await refreshLive(true); printPaper(true); toast(loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Try again later."); },
   export: () => download(`daylight-backup-${dayKey()}.json`, JSON.stringify(me, null, 1), 'application/json'),
   erase: () => { if (!confirm('Erase your circles, plans, notes, saved places and stamps from this browser? This cannot be undone.')) return; const t = me.town; me = freshMe(); me.town = t; save(); closeSheet(); render(); toast('Erased'); },
 };
