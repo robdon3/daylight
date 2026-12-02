@@ -806,11 +806,39 @@ const IDEAS = [
   ['rainy', 'Rainy day', '#3b7dd8', ['library', 'museum', 'gallery', 'cinema', 'theatre', 'arts', 'bowling', 'icerink', 'sportscentre', 'fitness', 'pool', 'books', 'cafe', 'community'],
     (e) => e.c === 'library'],
   ['outside', 'Outside', '#2f9e5b', ['park', 'nature', 'garden', 'viewpoint', 'dogpark', 'pitch', 'track', 'golf', 'cgarden', 'playground'], null],
+  ['breakfast', 'Breakfast', '#e4572e', ['cafe', 'bakery', 'restaurant', 'fastfood'], null, (p) => mealFit(p, 'breakfast')],
+  ['lunch', 'Lunch', '#e4572e', ['restaurant', 'fastfood', 'cafe'], null, (p) => mealFit(p, 'lunch')],
+  ['dinner', 'Dinner', '#e4572e', ['restaurant', 'fastfood', 'bar'], null, (p) => mealFit(p, 'dinner')],
 ];
 const ideaOf = (k) => IDEAS.find((i) => i[0] === k);
-function ideaOrder() {                             // lead with what suits the hour and the weather
-  const h = now().getHours(), first = wx && wx.rough ? 'rainy' : h >= 15 ? 'tonight' : 'outside';
-  return IDEAS.slice().sort((a, b) => (b[0] === first) - (a[0] === first));
+
+// meals: the right kind of place and, where its hours are known, open for at least part of the meal
+const MEALS = { breakfast: [390, 630], lunch: [660, 870], dinner: [1020, 1290] };      // 6:30-10:30 AM, 11 AM-2:30 PM, 5-9:30 PM, in minutes
+const MORNING = /breakfast|brunch|bagel|donut|doughnut|pancake|waffle|diner|coffee|bakery|pastry|crepe|biscuit/i;
+const SNACK = /^(coffee( shop)?|tea|bubble tea|juice|smoothie|donut|doughnut|ice cream|frozen yogurt|dessert|cookie|pretzel|candy|açaí|pastry|cake|chocolate)$/i;
+const mealOver = (meal) => { const t = now(); return meal !== 'dinner' && t.getHours() * 60 + t.getMinutes() >= MEALS[meal][1]; };      // today's is done: think about tomorrow's. A late dinner is still tonight's
+function mealFit(p, meal) {
+  const [a, b] = MEALS[meal], t = now(), day = ((t.getDay() + 6) % 7 + (mealOver(meal) ? 1 : 0)) % 7;
+  const week = p.hours ? weekHours(p.hours) : null;
+  const open = week ? week[day].some(([s, e]) => s <= (meal === 'breakfast' ? 540 : b - 45) && e >= a + 45) : null;       // null: the hours are not on the map. Breakfast means open by 9
+  if (open === false) return false;
+  const what = (p.extra || '').split(',').map((x) => x.trim()).filter(Boolean), snack = what.length > 0 && what.every((x) => SNACK.test(x));
+  if (meal === 'breakfast') return p.kind === 'cafe' || p.kind === 'bakery' || MORNING.test(p.extra || '') || open === true;   // a restaurant counts only if it serves breakfast food or is known to be open
+  if (snack) return false;                         // a bubble tea counter is not lunch
+  if (p.kind === 'cafe') return what.length > 0;   // a cafe that lists food
+  if (p.kind === 'bar') return what.length > 0;    // a bar with a kitchen
+  return true;
+}
+function mealRank(p, meal) {                       // within a meal: places made for it first, and open now ahead of closed
+  const made = meal !== 'breakfast' || p.kind === 'cafe' || p.kind === 'bakery' || MORNING.test(p.extra || '') ? 0 : 2;
+  const st = mealOver(meal) ? null : openState(p);
+  return made + (st && !st.open ? 1 : 0);
+}
+function ideaOrder() {                             // lead with the next meal, then what suits the hour and the weather
+  const t = now(), h = t.getHours(), m = h * 60 + t.getMinutes(), first = wx && wx.rough ? 'rainy' : h >= 15 ? 'tonight' : 'outside';
+  const meals = m < 630 ? ['breakfast', 'lunch', 'dinner'] : m < 870 ? ['lunch', 'dinner', 'breakfast'] : m < 1290 ? ['dinner', 'breakfast', 'lunch'] : ['breakfast', 'lunch', 'dinner'];
+  const rank = (k) => (meals.includes(k) ? meals.indexOf(k) : k === first ? 3 : 4);
+  return IDEAS.slice().sort((a, b) => rank(a[0]) - rank(b[0]));
 }
 
 // one-tap links to the things you already use; Daylight only stores the label and the address you type
@@ -882,7 +910,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 19;
+const APP_V = 20;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1274,7 +1302,7 @@ function shownPlaces() {
   if (filter === 'saved') return places.filter((p) => me.saved[p.id]);
   if (filter === 'events') return [];
   const idea = ideaOf(filter);
-  if (idea) return places.filter((p) => idea[3].includes(p.kind));
+  if (idea) return places.filter((p) => idea[3].includes(p.kind) && (!idea[5] || idea[5](p)));
   return places.filter((p) => p.g.id === filter);
 }
 function shownEvents() {           // events with a spot on the map, for the current chip
@@ -1307,7 +1335,7 @@ function filterName() {
   if (filter === 'events') return 'Happening this week';
   if (filter === 'saved') return 'Saved';
   const idea = ideaOf(filter), g = GROUPS.find(([id]) => id === filter);
-  return idea ? idea[1] : g ? g[1] : 'Here';
+  return idea ? (MEALS[filter] && mealOver(filter) ? `${idea[1]} tomorrow` : idea[1]) : g ? g[1] : 'Here';
 }
 function renderDeck() {
   const deck = $('#deck');
@@ -1323,7 +1351,7 @@ function renderDeck() {
   const allP = evOnly ? [] : shownPlaces(), seenP = allP.filter(inView);
   const allE = shownEvents(), seenE = allE.filter(inView);
   const evs = evOnly ? (seenE.length ? seenE : allE).slice(0, 16) : !text && (filter === 'near' || ideaOf(filter)) ? seenE.slice(0, 3) : [];
-  const items = [...evs.map((e) => ({ k: 'e:' + e.id, e })), ...(seenP.length ? seenP : allP).slice().sort((x, y) => d2(x) - d2(y)).slice(0, 16).map((p) => ({ k: 'p:' + p.id, p }))];
+  const items = [...evs.map((e) => ({ k: 'e:' + e.id, e })), ...(seenP.length ? seenP : allP).slice().sort((x, y) => (MEALS[filter] && !text ? mealRank(x, filter) - mealRank(y, filter) : 0) || d2(x) - d2(y)).slice(0, 16).map((p) => ({ k: 'p:' + p.id, p }))];
 
   let mine = thingOf(chosen);
   if (chosenAuto || !mine || (map && !map.getBounds().contains([mine.lat, mine.lon]))) { chosen = items.length ? items[0].k : null; chosenAuto = true; mine = null; }
