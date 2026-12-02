@@ -689,6 +689,10 @@ async function goToPlace(p) {                      // p: {name, admin, lat, lon,
   render();
   wx = await getWeather();
   await loadData(true);
+  if (map && tab === 'map') {                       // a touch on the map while this was loading can leave it looking at the old place
+    const o = origin(), c = map.getCenter();
+    if (km(c.lat, c.lng, o.lat, o.lon) > 60) map.setView([o.lat, o.lon], 14, { animate: false });
+  }
 }
 function searchLocs(q, done) {                     // counties at once from the bundled list; towns and ZIPs a moment later
   clearTimeout(locTimer);
@@ -878,7 +882,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 18;
+const APP_V = 19;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
