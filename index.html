@@ -17,6 +17,14 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0b1026">
 <style>html, body { background: #0e1220; }</style>
+<script>
+// Newer iOS colors the status bar of a Home Screen app from #app's background, once, at launch.
+// So the sky color for this hour has to be in place before the first paint: app.js saves the sun times (daylight.bar) and keeps --bar current afterwards.
+try { var b = JSON.parse(localStorage.getItem('daylight.bar')), c = '#0b1026', D = 864e5, M = 24e5;
+  if (b && b.c) c = b.c;
+  else if (b) { var x = ((Date.now() - b.r) % D + D) % D, l = b.s - b.r; c = x < M || x > D - M ? '#19234e' : Math.abs(x - l) < M ? '#181c46' : x < l ? b.d : '#0b1026'; }
+  document.documentElement.style.setProperty('--bar', c); } catch (e) {}
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -25,7 +33,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 <div id="app">
@@ -72,6 +80,6 @@
 <div id="toast" aria-hidden="true" hidden></div>
 <div id="live" class="sr" role="status" aria-live="polite"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
-<script src="app.js?v=33" defer></script>
+<script src="app.js?v=34" defer></script>
 </body>
 </html>

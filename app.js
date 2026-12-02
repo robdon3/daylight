@@ -106,7 +106,11 @@ fitScreen();
 [150, 400, 1200, 3000].forEach((ms) => setTimeout(refit, ms));
 addEventListener('pageshow', () => setTimeout(refit, 60));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(refit, 60); });
-function tintBar(color) {            // the system colors an opaque status bar from the page behind the app
+let barSaved = null;
+function tintBar(color, sun) {       // the system colors an opaque status bar from the page behind the app, or (newer iOS) from #app itself, read once at launch
+  document.documentElement.style.setProperty('--bar', color);
+  const keep = sun ? JSON.stringify(sun) : '';      // what index.html needs to pick this color before the first paint of the next launch
+  if (keep !== barSaved) { barSaved = keep; try { keep ? localStorage.setItem('daylight.bar', keep) : localStorage.removeItem('daylight.bar'); } catch {} }
   if (!installed) return;
   document.documentElement.style.background = color; document.body.style.background = color;
 }
@@ -490,8 +494,9 @@ function renderSky() {
   root.dataset.theme = up ? 'light' : 'dark';
   root.dataset.phase = phase;
   root.dataset.wx = wx && (wx.code >= 3 || wx.rough) ? 'grey' : 'clear';
-  const top = { night: '#0b1026', dawn: '#19234e', dusk: '#181c46', day: root.dataset.wx === 'grey' ? '#34415b' : '#1c5088' }[phase];      // the top of the sky as drawn, under the scrim that keeps white text readable
-  $('meta[name="theme-color"]').setAttribute('content', top); tintBar(top);
+  const dayTop = root.dataset.wx === 'grey' ? '#34415b' : '#1c5088';
+  const top = { night: '#0b1026', dawn: '#19234e', dusk: '#181c46', day: dayTop }[phase];      // the top of the sky as drawn, under the scrim that keeps white text readable
+  $('meta[name="theme-color"]').setAttribute('content', top); tintBar(top, rise ? { r: +rise, s: +set, d: dayTop } : { c: top });
   let art = '';
   if (rise) {
     const fc = Math.min(1, Math.max(0, f)), [sx, sy] = arcXY(fc);
@@ -1152,7 +1157,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 33;
+const APP_V = 34;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
