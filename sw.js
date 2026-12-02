@@ -1,5 +1,5 @@
 // Daylight service worker: keeps the app opening when you're offline.
-const CACHE = 'daylight-v10';
+const CACHE = 'daylight-v11';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 const EXTRA = [];     // county data is fetched when you are in that county, never ahead of time
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   const ours = url.origin === location.origin || VENDOR.includes(e.request.url);
   if (e.request.method !== 'GET' || !ours) return;       // weather and map tiles go straight to the network
   // newest first, saved copy when offline. Our own files are re-checked with the server so an update never arrives half old, half new
-  const req = url.origin === location.origin && e.request.mode !== 'navigate' ? new Request(e.request.url, { cache: 'no-cache' }) : e.request;
+  const req = url.origin === location.origin ? new Request(e.request.url, { cache: 'no-cache' }) : e.request;   // the page itself too, or a new script can meet an old page
   e.respondWith(fetch(req).then((r) => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
     return r;

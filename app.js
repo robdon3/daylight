@@ -858,7 +858,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 10;
+const APP_V = 11;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1191,7 +1191,12 @@ function filterName() {
   return idea ? idea[1] : g ? g[1] : 'Here';
 }
 function renderDeck() {
-  const deck = $('#deck'), head = $('#deckhead');
+  const deck = $('#deck');
+  if (!$('#deckhead')) {               // an older saved copy of the page: give the row its header
+    const w = document.createElement('div'); w.id = 'deckwrap'; w.innerHTML = '<div id="deckhead" hidden></div>';
+    deck.before(w); w.append(deck);
+  }
+  const head = $('#deckhead');
   const c = map ? map.getCenter() : null, ref = c ? { lat: c.lat, lon: c.lng } : origin();
   const box = seenBox(), inView = (x) => !box || box.contains([x.lat, x.lon]);
   const d2 = (p) => (p.lat - ref.lat) ** 2 + ((p.lon - ref.lon) * 0.78) ** 2;
@@ -1303,6 +1308,7 @@ function showMap() {
     map.setView([o.lat, o.lon], pos ? 16 : 14);
     mapFresh = false;
   }
+  map.getContainer().style.position = '';
   map.invalidateSize();
   if (focus) { map.setView([focus.lat, focus.lon], Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
   else if (mapFresh) { mapFresh = false; const o = origin(); map.setView([o.lat, o.lon], pos ? 16 : 14); }
