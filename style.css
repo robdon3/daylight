@@ -250,6 +250,8 @@ button.dcard { cursor: pointer; }
 .pin-sel.ev i { left: -6px; top: -30px; width: 34px; height: 34px; border-radius: 50% 50% 50% 5px; transform: rotate(-45deg); background: transparent; border: 3px solid #fff;
   box-shadow: 0 0 0 5px rgba(255,201,74,.5); }
 .pin-sel.ev span { left: 11px; bottom: 40px; }
+.pin-sel.low span { bottom: auto; top: 20px; }
+.pin-sel.ev.low span { top: 10px; }
 .row.off { opacity: .55; }
 #locate { bottom: 168px; }
 #toast { pointer-events: none; }

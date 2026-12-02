@@ -862,7 +862,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 12;
+const APP_V = 13;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1277,8 +1277,9 @@ function markChosen() {              // the chosen card's pin, ringed and named
   const x = thingOf(chosen);
   if (!map || !x || x.lat == null) return;
   const ev = chosen[0] === 'e', name = ev ? x.t : x.name;
+  const low = map.latLngToContainerPoint([x.lat, x.lon]).y < cover()[0] + (ev ? 76 : 54);   // no room above the pin: hang the name below it
   selMarker = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', iconSize: [0, 0],
-    html: `<div class="pin-sel${ev ? ' ev' : ''}" style="--c:${ev ? '#ffc94a' : x.g.color}"><span>${esc(name.length > 30 ? name.slice(0, 28) + '…' : name)}</span><i></i></div>` }), zIndexOffset: 900, keyboard: false })
+    html: `<div class="pin-sel${ev ? ' ev' : ''}${low ? ' low' : ''}" style="--c:${ev ? '#ffc94a' : x.g.color}"><span>${esc(name.length > 30 ? name.slice(0, 28) + '…' : name)}</span><i></i></div>` }), zIndexOffset: 900, keyboard: false })
     .on('click', () => (ev ? eventSheet(x.id) : placeSheet(x.id))).addTo(map);
 }
 function choose(k, follow) {         // a card came to the front: light its pin, and bring it into view if it is off screen
@@ -1377,6 +1378,7 @@ function drawMarkers() {
     pl.stops.forEach((st, i) => { if (i && st.lat != null) L.marker([st.lat, st.lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev mine"><span>${i + 1}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 480 })
       .on('click', () => eventSheet(pl.id)).addTo(layer); });
   }
+  markChosen();
 }
 
 // ------------------------------------------------------------------ sheets and toasts
