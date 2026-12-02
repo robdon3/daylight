@@ -120,6 +120,18 @@ const metersBetween = (a, b) => km(a.lat, a.lon, b.lat, b.lon) * 1000;
 const farText = (m) => (m < 300 ? `${Math.max(10, Math.round(m * 3.281 / 10) * 10)} ft` : m < 16000 ? `${(m / 1609).toFixed(1)} mi` : `${Math.round(m / 1609)} mi`);
 const distLabel = (p) => (pos && p && p.lat != null ? (metersBetween(pos, p) < 60 ? 'right here' : farText(metersBetween(pos, p))) : '');
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+const bearing = (a, b) => {          // the compass direction from one spot to another, in degrees clockwise from north
+  const r = Math.PI / 180, dl = (b.lon - a.lon) * r;
+  const y = Math.sin(dl) * Math.cos(b.lat * r), x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos(dl);
+  return (Math.atan2(y, x) / r + 360) % 360;
+};
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+function wayTo(p) {                  // which way to walk; nothing when it is right here or your position is not known
+  if (!pos || !p || p.lat == null || metersBetween(pos, p) < 60) return null;
+  const d = bearing(pos, p);
+  return { d, word: COMPASS[Math.round(d / 45) % 8] };
+}
+const arrowTo = (p) => { const w = wayTo(p); return w ? `<svg class="dir" viewBox="0 0 12 12" width="11" height="11" style="transform:rotate(${Math.round(w.d)}deg)" aria-hidden="true"><path d="M6 1l4 9-4-2.4L2 10z" fill="currentColor"/></svg>` : ''; };   // points the way on the map, which has north at the top
 const awayText = (p) => {           // close things in minutes on foot, the rest in miles
   if (!pos || !p || p.lat == null) return '';
   const m = metersBetween(pos, p);
@@ -554,9 +566,13 @@ function viewGuide() {
   const today = allEvents().filter((e) => inRange(e, rangeOf('today'))).slice(0, 3);
   const quick = QUICK.filter(([k]) => places.some((p) => p.kind === k)).map(([k, label]) =>
     `<button data-act="nearest" data-kind="${k}" style="--k:${GROUP_OF[k].color}"><i></i>${esc(label)}</button>`).join('');
-  const nowCard = `<div class="now"><b class="big">${esc(lightMsg)}</b>
-    <p>${esc(wx ? `${wx.temp}°F and ${wx.text}${wx.rough ? '. Rough out; plan for indoors.' : '.'}` : 'Weather unavailable right now.')}</p>
-    ${quick ? `<p style="margin-top:12px">Nearest to you:</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
+  const plan = dayPlan(), cue = airCue();
+  const opt = (x, b) => `<button class="dopt" data-act="go-filter" data-k="${x.k}">${x.color ? `<i style="--k:${x.color}"></i>` : ''}<span>${esc(x.label)}<small>${x.n}${b.on ? (b.walk ? ' open within a walk' : ' open now') : ''}</small></span></button>`;
+  const day = plan.length ? `<div class="day">${plan.map((b) => `<div class="dblock${b.on ? ' on' : ''}"><span class="dname">${b.on ? 'Now · ' : ''}${esc(b.name)}${b.on ? '' : `<small>from ${esc(hm(b.from))}</small>`}</span><div class="dopts">${b.items.map((x) => opt(x, b)).join('')}</div></div>`).join('')}</div>` : '';
+  const nowCard = `<div class="now"><b class="big">${esc(wx ? `${wx.temp}° and ${wx.text}` : lightMsg)}</b>
+    ${cue ? `<p>${esc(cue)}</p>` : ''}
+    ${day}
+    ${quick ? `<p style="margin-top:14px">Nearest to you:</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
   const next = today.length ? `<h2 class="sec">Next up today <span data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
   const g = guide || countyGuide();
   const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
@@ -867,6 +883,29 @@ function placeRank(p) {                            // how the current filter ord
   const idea = ideaOf(filter), st = idea && idea[5] ? openState(p) : null;
   return st && !st.open ? 1 : 0;
 }
+// The shape of a day: what people reach for at each part of it. The part you are in leads, and the rest of the day follows.
+const DAY = [['Morning', 300, 660, ['breakfast', 'coffee']], ['Midday', 660, 870, ['lunch', 'air']], ['Afternoon', 870, 1020, ['coffee', 'air', 'dessert']],
+  ['After work', 1020, 1170, ['active', 'drinks', 'dinner']], ['Evening', 1170, 1440, ['dinner', 'tonight', 'dessert']]];
+function dayPlan() {
+  const t = now(), m = t.getHours() * 60 + t.getMinutes(), air = wx && wx.rough ? 'rainy' : 'outside';
+  let i = DAY.findIndex(([, a, b]) => m >= a && m < b);
+  const early = i < 0;                             // the small hours: the morning is still ahead
+  if (early) i = 0;
+  const walk = pos && !me.away, near = (p) => !walk || metersBetween(pos, p) <= 1600;
+  return DAY.slice(i).map(([name, from, , keys], j) => {
+    const on = j === 0 && !early;
+    const items = keys.map((k) => (k === 'air' ? air : k)).map((k) => { const [, label, color] = filterMeta(k); return { k, label, color, n: placesOf(k).filter((p) => near(p) && (!on || notShut(p))).length }; }).filter((x) => x.n);
+    return { name, from, on, walk, items };
+  }).filter((b) => b.items.length);
+}
+function airCue() {                                // one plain line on what the weather means for going out
+  if (!wx) return '';
+  const h = now().getHours();
+  if (wx.rough) return 'Rough out, so the indoor picks come first.';
+  if (wx.code <= 3 && wx.temp >= 50 && wx.temp <= 88 && h >= 7 && h < 19) return 'Dry and mild: a good day to walk there.';
+  if (wx.temp < 40) return 'Cold out: dress for it.';
+  return '';
+}
 function ideaOrder() {                             // lead with the food and drink that suit the hour, then the hour and the weather
   const t = now(), h = t.getHours(), m = h * 60 + t.getMinutes(), first = wx && wx.rough ? 'rainy' : h >= 15 ? 'tonight' : 'outside';
   const food = m < 630 ? ['breakfast', 'coffee', 'lunch', 'dinner', 'dessert', 'drinks'] : m < 870 ? ['lunch', 'coffee', 'dinner', 'dessert', 'drinks', 'breakfast']
@@ -945,7 +984,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 25;
+const APP_V = 26;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1036,7 +1075,8 @@ const paperUnread = () => !!paper && paper.key === paperKey() && (paper.posts.so
 function markTabs() {
   document.querySelectorAll('#tabs button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === tab); if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const pt = $('#tabs [data-tab="paper"]');
-  if (pt) pt.classList.toggle('dot', tab !== 'paper' && paperUnread());
+  const warn = !!(paper && paper.key === paperKey() && paper.nws && paper.nws.alerts.length);
+  if (pt) { pt.classList.toggle('dot', tab !== 'paper' && (paperUnread() || warn)); pt.classList.toggle('alert', warn); }
 }
 function openPaper() { newSince = me.paperRead || 0; me.paperRead = Date.now(); save(); }
 
@@ -1450,12 +1490,12 @@ function renderDeck() {
     if (it.e) {
       const e = it.e;
       return `<li data-k="${esc(it.k)}"${on}><button class="dcard ev" data-act="card" data-k="${esc(it.k)}">
-        <span class="top"><i class="tear"></i><span class="what">${esc(evWhen(e))}</span><span class="away">${esc(awayText(e))}</span></span>
+        <span class="top"><i class="tear"></i><span class="what">${esc(evWhen(e))}</span><span class="away">${arrowTo(e)}${esc(awayText(e))}</span></span>
         <b>${esc(e.t)}</b><small>${esc([e.v, e.mine ? 'My plan' : (ECAT[catOf(e)] || ['Event'])[0]].filter(Boolean).join(' · '))}</small></button></li>`;
     }
     const p = it.p, st = openState(p), star = !!me.saved[p.id];
     return `<li data-k="${esc(it.k)}"${on}><button class="dcard" style="--c:${p.g.color}" data-act="card" data-k="${esc(it.k)}">
-      <span class="top"><i class="dot"></i><span class="what">${esc(KIND[p.kind])}</span><span class="away">${esc(awayText(p))}</span></span>
+      <span class="top"><i class="dot"></i><span class="what">${esc(KIND[p.kind])}</span><span class="away">${arrowTo(p)}${esc(awayText(p))}</span></span>
       <b>${esc(p.name)}</b><small>${st ? `<em class="${st.open ? (st.soon ? 'soon' : 'open') : 'shut'}">${esc(st.text)}</em> · ` : ''}${esc(cap(p.extra) || p.addr || (me.been[p.id] ? 'Been there' : p.g.title))}</small></button>
       <button class="dstar${star ? ' on' : ''}" data-act="card-save" data-id="${esc(p.id)}" aria-pressed="${star}" aria-label="${star ? `Remove ${esc(p.name)} from saved` : `Save ${esc(p.name)}`}">${star ? '★' : '☆'}</button></li>`;
   };
@@ -1570,12 +1610,12 @@ function showMap() {
     map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); if (Date.now() < quiet) quiet = 0; else renderDeck(); offerHere(); loadBorders(); }, 120); });   // a move the cards asked for leaves the cards alone
     const o = origin();
     map.setView([o.lat, o.lon], pos ? 16 : 14);
-    mapFresh = false;
+    mapFresh = false; setTimeout(() => { if (map && !focus) { const q = origin(); seat(q.lat, q.lon, map.getZoom()); } }, 0);
   }
   map.getContainer().style.position = '';
   map.invalidateSize();
-  if (focus) { map.setView([focus.lat, focus.lon], Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
-  else if (mapFresh) { mapFresh = false; const o = origin(); map.setView([o.lat, o.lon], viewZoom || (pos ? 16 : 14)); }
+  if (focus) { seat(focus.lat, focus.lon, Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
+  else if (mapFresh) { mapFresh = false; const o = origin(); if (viewZoom) map.setView([o.lat, o.lon], viewZoom); else seat(o.lat, o.lon, pos ? 16 : 14); }
   moveMe(); drawMarkers(); renderDeck(); loadBorders();
 }
 // ---- county borders: outlines of the counties in view, from the Census Bureau's boundary service (about 20 KB a view)
@@ -1650,9 +1690,30 @@ async function goHere() {          // make the middle of the map the place: its 
   viewZoom = map.getZoom();
   try { await goToPlace({ name: named.name === 'Your area' ? 'This area' : named.name, admin: named.admin, lat: at.lat, lon: at.lon }); } finally { viewZoom = 0; }
 }
+let heading = null, compassOn = false, compassHint = false;
+function onTurn(e) {                 // the phone turned: swing the wedge on your dot
+  let h = typeof e.webkitCompassHeading === 'number' ? e.webkitCompassHeading : e.absolute && e.alpha != null ? 360 - e.alpha : null;
+  if (h == null || !isFinite(h)) return;
+  h = (h + ((screen.orientation && screen.orientation.angle) || 0) + 360) % 360;      // held sideways, the top of the phone is not the way you face
+  heading = h;
+  const el = document.querySelector('.pin-me .cone');
+  if (el) { el.hidden = false; el.style.transform = `rotate(${h.toFixed(0)}deg)`; }
+}
+const hasCompass = () => typeof DeviceOrientationEvent !== 'undefined' && 'ontouchstart' in window;
+function startCompass() {            // must be called straight from a tap: iPhones only ask permission then
+  const on = (name) => { compassOn = true; addEventListener(name, onTurn, true); toast('Compass on. The wedge shows which way you face.'); };
+  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission().then((s) => { if (s === 'granted') on('deviceorientation'); else toast('Compass not allowed.'); }).catch(() => toast('The compass could not be read.'));
+  } else on('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation');
+}
+function seat(lat, lon, zoom) {      // put a spot in the middle of the map you can see, between the filters and the cards, not behind them
+  map.setView([lat, lon], zoom, { animate: false });
+  const [top, bottom] = cover();
+  if (bottom !== top) map.panBy([0, (bottom - top) / 2], { animate: false });
+}
 function moveMe() {
   if (!map || !pos) return;
-  if (!meMarker) meMarker = L.marker([pos.lat, pos.lon], { icon: L.divIcon({ className: 'pin-me', iconSize: [18, 18] }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  if (!meMarker) meMarker = L.marker([pos.lat, pos.lon], { icon: L.divIcon({ className: 'pin-me', iconSize: [18, 18], html: '<div class="cone" hidden></div>' }), interactive: false, zIndexOffset: 1000 }).addTo(map);
   else meMarker.setLatLng([pos.lat, pos.lon]);
 }
 function drawMarkers() {
@@ -1700,7 +1761,7 @@ function placeSheet(id) {
   openSheet(`<div class="sh-kind" style="--c:${p.g.color}">${esc(KIND[p.kind])} · ${esc(p.g.title)}</div>
     <div class="sh-text">${esc(p.name)}</div>
     <div class="sh-meta">${p.extra ? `<span>${esc(p.extra)}</span>` : ''}${p.addr ? `<span><b>${esc(p.addr)}</b></span>` : ''}
-      ${openState(p) ? `<span><b style="color:var(--${openState(p).open && !openState(p).soon ? 'ok' : 'warn'})">${esc(openState(p).text)}</b></span>` : ''}${p.hours ? `<span>Hours: ${esc(p.hours)}</span>` : ''}${awayText(p) ? `<span>${esc(awayText(p))}${/walk|here/.test(awayText(p)) ? '' : ' from you'}</span>` : ''}
+      ${openState(p) ? `<span><b style="color:var(--${openState(p).open && !openState(p).soon ? 'ok' : 'warn'})">${esc(openState(p).text)}</b></span>` : ''}${p.hours ? `<span>Hours: ${esc(p.hours)}</span>` : ''}${awayText(p) ? `<span>${arrowTo(p)} ${esc(awayText(p))}${wayTo(p) ? ` to the ${wayTo(p).word}` : ''}</span>` : ''}
       ${me.been[id] ? `<span>Been there ${esc(me.been[id])}</span>` : ''}</div>
     <div class="btns">
       <a class="primary slim" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=w&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Directions</a>
@@ -1896,11 +1957,16 @@ const ACTIONS = {
   reload: () => { try { sessionStorage.setItem('daylight.tab', tab); } catch { /* fine */ } location.reload(); },
   'ob-locate': () => obLocate(),
   locate: async () => {
+    if (map && pos && !me.away && !compassOn && hasCompass()) {      // already on you: a second tap turns the compass on
+      const c = map.getBounds();
+      if (c.contains([pos.lat, pos.lon]) && map.getZoom() >= 15) { startCompass(); return; }
+    }
     toast('Finding you…');
     const p = await locate(10000, true);
     if (!p) return toast("Couldn't get your location.");
     if (!me.useLocation || me.away) { me.useLocation = true; me.away = false; save(); startWatch(); }
-    stampNear(); moveMe(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16));
+    stampNear(); moveMe(); seat(p.lat, p.lon, Math.max(map.getZoom(), 16));
+    if (hasCompass() && !compassOn && !compassHint) { compassHint = true; toast('Tap again to show which way you face.'); }
     if (packFor(p) !== pack || (!pack && loadedFor !== liveKey(p))) loadData(true);
   },
   filter: (el) => {
@@ -1909,6 +1975,7 @@ const ACTIONS = {
     closeSheet(); resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck();
   },
   filters: () => filterSheet(),
+  'go-filter': (el) => { filter = el.dataset.k; resetSearch(); chosenAuto = true; tab = 'map'; render(); },
   card: (el) => { const k = el.dataset.k; if (k !== chosen || wide()) { choose(k, wide()); deckTo(true); } if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); },
   'card-save': (el) => {
     const id = el.dataset.id;

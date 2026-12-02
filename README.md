@@ -9,13 +9,15 @@ A companion for where you live: the places, the people and what's happening, on 
 - **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. County borders are
   drawn on it, and a button moves the app to whichever county you browse into. One tap
   filters it to an idea: breakfast, lunch, dinner, coffee, drinks, dessert, tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
-  or ZIP to go there. Save places, keep notes, share a place by link.
+  or ZIP to go there. Save places, keep notes, share a place by link. Cards show which
+  way each place is from you, and a second tap on the locate button turns on the phone's compass to show which way you face.
 - **Paper.** A daily front page for the county, laid out like a newspaper: the National Weather Service forecast and
   alerts, local, regional and statewide news from the newsrooms a phone can read, today's agenda, a numbers box (weather, air, sun and moon, river
   gauge, tides), federal disaster declarations and a verse. Nobody writes it: it is assembled on the phone from the
   sources named under each item. Share the edition by link.
 - **Happening.** What is on today, tomorrow and this weekend, from the calendars that publish a feed, plus your own plans.
-- **Guide.** How to get things done in the county, with "nearest" buttons, and hand-offs that open the usual apps for
+- **Guide.** Opens with the shape of your day: what fits the part of the day you are in (lunch at midday, coffee in the
+  afternoon, the gym or a drink after work), counted for what is open within a walk. Then how to get things done in the county, with "nearest" buttons, and hand-offs that open the usual apps for
   food, hotels, cars, jobs and buying and selling with your town already filled in.
 - **Mine.** Plans with several stops that you share as a link, circles, saved places, where you've been, and shortcuts
   to anything else you use.
