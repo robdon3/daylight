@@ -28,8 +28,8 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
    which left a dead band along the bottom. There, 100vh is the true height, so --lift is how far the bottom edge has to drop.
    It is zero in a browser, and zero again if Apple ever fixes this. */
 :root { --lift: 0px; }
-:root.installed { --lift: calc(100% - 100vh); overflow: visible; height: auto; min-height: 100vh; }      /* the page itself has to be the true height, or the extra strip is never painted */
-:root.installed body { position: relative; height: 100vh; overflow: hidden; }
+:root.installed { --lift: calc(100% - var(--full, 100vh)); overflow: visible; height: auto; min-height: var(--full, 100vh); }      /* the page itself has to be the true height, or the extra strip is never painted */
+:root.installed body { position: relative; height: var(--full, 100vh); overflow: hidden; }      /* --full: the height remembered from the last launch, used for the first moment of this one (app.js, fitScreen) */
 :root.installed #app { position: absolute; bottom: 0; }
 #app { position: fixed; top: 0; left: 0; right: 0; bottom: var(--lift); max-width: 520px; margin: 0 auto; display: flex; flex-direction: column;
   background: var(--bg); }

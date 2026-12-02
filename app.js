@@ -76,18 +76,34 @@ const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');      // no gliding for people who asked for less motion
 const glide = () => (calm.matches ? 'auto' : 'smooth');
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;      // opened from the Home Screen: no address bar, no reload button, no back button
-// An install made before version 25 draws under the status bar; iOS lays that page out shorter than the screen (style.css, --lift).
-// A newer install starts below the status bar and needs none of it. The safe-area inset at the top tells the two apart.
+// An install made before version 25 draws under the status bar; iOS lays that page out shorter than the screen (style.css, --lift),
+// while 100vh there is the true height. A newer install starts below the status bar and needs none of it. So measure both.
+// On a cold launch the iPhone reports no status bar and the short height at first, and corrects them a moment later with no resize
+// event. So the probes stay in the page and are watched, and the last answer is remembered so the next launch starts out right.
+let fitTop = null, fitFull = null;
 function fitScreen() {
-  if (!installed) return;
-  const probe = document.createElement('div');
-  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden';
-  document.body.append(probe);
-  const under = probe.getBoundingClientRect().height > 0, tall = innerHeight >= innerWidth;
-  probe.remove();
-  if (tall) document.documentElement.classList.toggle('installed', under);      // sideways there is no status bar to judge by: leave it as it was
+  if (!installed) return false;
+  if (!fitTop) {
+    const probe = (h) => { const d = document.createElement('div'); d.style.cssText = `position:fixed;top:0;left:0;width:1px;height:${h};visibility:hidden;pointer-events:none`; document.body.append(d); return d; };
+    fitTop = probe('env(safe-area-inset-top,0px)'); fitFull = probe('100vh');
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => refit()); ro.observe(fitTop); ro.observe(fitFull); }
+  }
+  if (innerHeight < innerWidth) return false;      // sideways there is no status bar to judge by: leave it as it was
+  const root = document.documentElement, was = root.classList.contains('installed') ? root.style.getPropertyValue('--full') || 'live' : '';
+  const full = fitFull.getBoundingClientRect().height, under = fitTop.getBoundingClientRect().height > 0 && full - innerHeight > 1;
+  const settled = performance.now() > 1000, size = `${innerWidth}x${innerHeight}:`;
+  let before = ''; try { before = localStorage.getItem('daylight.fit') || ''; } catch {}
+  const guess = !under && !settled && before.startsWith(size) && /^\d{3,4}px$/.test(before.slice(size.length)) ? before.slice(size.length) : '';      // last launch's true height, until the phone reports its own
+  if (under || settled) { try { localStorage.setItem('daylight.fit', under ? size + Math.round(full) + 'px' : ''); } catch {} }
+  root.classList.toggle('installed', under || !!guess);
+  if (guess) root.style.setProperty('--full', guess); else root.style.removeProperty('--full');
+  return (root.classList.contains('installed') ? guess || 'live' : '') !== was;
 }
+function refit() { if (fitScreen()) relayout(); }      // the map and the cards have to be told the screen grew
 fitScreen();
+[150, 400, 1200, 3000].forEach((ms) => setTimeout(refit, ms));
+addEventListener('pageshow', () => setTimeout(refit, 60));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(refit, 60); });
 function tintBar(color) {            // the system colors an opaque status bar from the page behind the app
   if (!installed) return;
   document.documentElement.style.background = color; document.body.style.background = color;
@@ -1066,7 +1082,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 29;
+const APP_V = 30;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
