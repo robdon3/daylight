@@ -862,7 +862,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 13;
+const APP_V = 14;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1277,7 +1277,7 @@ function markChosen() {              // the chosen card's pin, ringed and named
   const x = thingOf(chosen);
   if (!map || !x || x.lat == null) return;
   const ev = chosen[0] === 'e', name = ev ? x.t : x.name;
-  const low = map.latLngToContainerPoint([x.lat, x.lon]).y < cover()[0] + (ev ? 76 : 54);   // no room above the pin: hang the name below it
+  const low = map.latLngToContainerPoint([x.lat, x.lon]).y < cover()[0] + (ev ? 70 : 50) - (wide() ? 0 : 28);   // no room above the pin: hang the name below it
   selMarker = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', iconSize: [0, 0],
     html: `<div class="pin-sel${ev ? ' ev' : ''}${low ? ' low' : ''}" style="--c:${ev ? '#ffc94a' : x.g.color}"><span>${esc(name.length > 30 ? name.slice(0, 28) + '…' : name)}</span><i></i></div>` }), zIndexOffset: 900, keyboard: false })
     .on('click', () => (ev ? eventSheet(x.id) : placeSheet(x.id))).addTo(map);
