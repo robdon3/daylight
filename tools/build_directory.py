@@ -414,9 +414,9 @@ def main():
     for fp, groups in by_county.items():
         words = [w for w in {cname.get(fp, '')} | {t['name'] for t in groups.get('towns', [])} if len(w) >= 4]
         named = re.compile(r'\b(' + '|'.join(re.escape(w) for w in words) + r')\b', re.I) if words else None
-        for it in groups.get('news', []):          # a station, a paper named for the place, or one too obscure to be national
-            it.setdefault('local', set())
-            if (it.get('tv') and CALLSIGN.match(it['name'])) or (named and named.search(it['name'])) or it['n'] <= 6: it['local'].add(fp)
+        for it in groups.get('news', []):          # local means a broadcast station or a paper named for the county or one of its towns.
+            it.setdefault('local', set())          # "Little known" is not enough: that let in obscure sites that merely list an address here
+            if (it.get('tv') and CALLSIGN.match(it['name'])) or (named and named.search(it['name'])): it['local'].add(fp)
         news = groups.get('news', [])
         if news:
             news.sort(key=lambda it: (fp not in it['local'], not (named and named.search(it['name'])), not it.get('tv'), -it['n']))
@@ -466,6 +466,7 @@ def main():
         links = {}
         for b, n in KEEP.items():
             rows = sorted(groups.get(b, []), key=lambda it: (base_of(it['site']) not in readable, b == 'news' and not is_local(it), -it['n']))      # the ones we can read first, then the local ones
+            if b == 'news': rows = [it for it in rows if is_local(it)]      # listing a site under "Local news" vouches for it, so the same rule applies
             seen_names, picked = set(), []
             for it in rows:
                 if it['name'].lower() in seen_names: continue

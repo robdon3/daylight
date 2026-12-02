@@ -876,7 +876,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 15;
+const APP_V = 16;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1066,7 +1066,7 @@ async function autoNews() {
   const [d, all] = await Promise.all([countyDir(), newsrooms()]);
   if (!me.county || me.county.fips !== c.fips) return [];
   const o = paperSpot(), town = cityName();
-  const words = [c.name, c.seat, town].filter((w) => w && w.length > 3).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const words = [c.name.replace(/ city$/, ''), c.seat, town].filter((w) => w && w.length > 3).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));   // an independent city is "Alexandria city" on the list but "Alexandria" in a headline
   const prefer = words.length ? new RegExp(`\\b(${[...new Set(words)].join('|')})\\b`, 'i') : null;
   const out = [], hosts = new Set(), left = { news: 3, gov: 2, library: 1, schools: 1 };
   const add = (name, rest, role, extra) => {
@@ -1451,12 +1451,22 @@ function showMap() {
   map.getContainer().style.position = '';
   map.invalidateSize();
   if (focus) { map.setView([focus.lat, focus.lon], Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
-  else if (mapFresh) { mapFresh = false; const o = origin(); map.setView([o.lat, o.lon], pos ? 16 : 14); }
+  else if (mapFresh) { mapFresh = false; const o = origin(); map.setView([o.lat, o.lon], viewZoom || (pos ? 16 : 14)); }
   moveMe(); drawMarkers(); renderDeck();
 }
-function offerHere() {             // panned well away from what is loaded: offer to load this area instead
-  const c = map.getCenter(), far = !pack && liveSpot && loadState === 'ready' && km(c.lat, c.lng, liveSpot.lat, liveSpot.lon) > 3 && map.getZoom() >= 11;
-  $('#here').hidden = !far;
+let viewZoom = 0;                  // keeps your zoom when you ask the app to follow the map
+function offerHere() {             // looking well away from where the app is set: offer to move it here. Only ever on your tap
+  const c = map.getCenter(), b = pack && pack.bbox;
+  const away = b ? c.lat < b[0] || c.lat > b[2] || c.lng < b[1] || c.lng > b[3] : !!liveSpot && km(c.lat, c.lng, liveSpot.lat, liveSpot.lon) > 3;
+  $('#here').hidden = !(away && loadState === 'ready' && map.getZoom() >= 10);
+}
+async function goHere() {          // make the middle of the map the place: its county, its paper, its events and guide
+  const c = map.getCenter(), at = { lat: +c.lat.toFixed(4), lon: +c.lng.toFixed(4) };
+  $('#here').hidden = true;
+  toast('Updating to this area…');
+  const named = await reverseName(at);
+  viewZoom = map.getZoom();
+  try { await goToPlace({ name: named.name === 'Your area' ? 'This area' : named.name, admin: named.admin, lat: at.lat, lon: at.lon }); } finally { viewZoom = 0; }
 }
 function moveMe() {
   if (!map || !pos) return;
@@ -1657,7 +1667,8 @@ const ACTIONS = {
   tab: (el) => { if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); },
   settings: () => settingsSheet(),
   where: () => placePicker(),
-  'load-here': async () => { const c = map.getCenter(); browse = { lat: +c.lat.toFixed(4), lon: +c.lng.toFixed(4) }; $('#here').hidden = true; toast('Loading this area…'); await loadData(true); },
+  'go-here': () => goHere(),
+  'load-here': () => goHere(),          // the button's old name, for a page saved before this change
   'pick-loc': (el) => pickLoc(+el.dataset.i),
   'switch-county': () => { const c = linkCounty; linkCounty = null; if (c) goToPlace({ name: c.name, admin: c.state, lat: c.lat, lon: c.lon, county: c, seat: true }).then(openShared); },
   'add-link': () => linkSheet(),
