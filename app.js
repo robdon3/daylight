@@ -519,11 +519,11 @@ function renderSky() {
   const alert = paper && paper.key === paperKey() && paper.nws && paper.nws.alerts[0];
   // the weather sits in its own slot so a narrow screen can never cut it off; the weekday is the first thing to go
   const line = alert ? esc(`⚠ ${alert.event}`) : full ? esc(t.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))
-    : `<span class="wk">${esc(t.toLocaleDateString([], { weekday: 'short' }))}, </span>${esc([t.toLocaleDateString([], { month: 'short', day: 'numeric' }), short].filter(Boolean).join(' · '))}`;
+    : `<span class="dt"><span class="wk">${esc(t.toLocaleDateString([], { weekday: 'short' }))}, </span>${esc(t.toLocaleDateString([], { month: 'short', day: 'numeric' }))}${short ? ' ·' : ''}</span>${short ? `<span class="lt">${esc(short)}</span>` : ''}`;      // two pieces: where both do not fit, the date gives way and the light stays whole (style.css, .sky-date.fit)
   const temp = wx && !full ? `<span class="sky-wx" title="${esc(wx.text)}" aria-label="${wx.temp} degrees, ${esc(wx.text)}">${wx.temp}°</span>` : '';
   el.innerHTML = `
     <div class="sky-top"><span class="wordmark">DAYLIGHT</span>
-      <span class="sky-date${alert ? ' alert' : ''}"${alert ? ' role="button" tabindex="0" data-act="tab" data-tab="paper"' : ''}>${line}</span>${temp}
+      <span class="sky-date${alert ? ' alert' : full ? '' : ' fit'}"${alert ? ' role="button" tabindex="0" data-act="tab" data-tab="paper"' : ''}>${line}</span>${temp}
       ${installed ? `<button class="gear" data-act="reload" aria-label="Reload Daylight"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>` : ''}
       <button class="gear" data-act="settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
@@ -615,13 +615,12 @@ function viewGuide() {
   const plan = dayPlan(), cue = airCue();
   const opt = (x, b) => `<button class="dopt" data-act="go-filter" data-k="${x.k}">${x.color ? `<i style="--k:${x.color}"></i>` : ''}<span>${esc(x.label)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</span></button>`;
   const day = plan.length ? `<div class="day">${plan.map((b) => `<div class="dblock${b.on ? ' on' : ''}"><span class="dname">${b.on ? 'Now · ' : ''}${esc(b.name)}${b.on ? '' : `<small>from ${esc(hm(b.from))}</small>`}</span><div class="dopts">${b.items.map((x) => opt(x, b)).join('')}</div></div>`).join('')}</div>` : '';
-  const nowCard = `<div class="now"><b class="big">${esc(wx ? `${wx.temp}° and ${wx.text}` : lightMsg)}</b>
+  const nowCard = `<div class="now"><div class="now-a"><b class="big">${esc(wx ? `${wx.temp}° and ${wx.text}` : lightMsg)}</b>
     ${cue ? `<p>${esc(cue)}</p>` : ''}
     ${wx && Date.now() - wx.at > 3600e3 ? `<p>Weather as of ${esc(clock(new Date(wx.at)))}. It could not be updated.</p>` : ''}
     ${plan.quiet && plan.length ? '<p style="margin-top:12px">Little is listed open at this hour. Later today:</p>' : ''}
     ${day || (loadState === 'loading' ? '<p style="margin-top:12px">Finding what is near you…</p>' : loadState === 'failed' ? `<p style="margin-top:12px">${navigator.onLine === false ? 'You are offline, so the places near you could not load.' : 'The map servers did not answer, so the places near you did not load.'} <button class="near" data-act="refresh">Try again</button></p>` : '')}
-    ${plan.length ? '<button class="ghost" data-act="plan-day" style="margin-top:12px">Plan my day</button>' : ''}
-    ${quick ? `<p style="margin-top:14px">${pos && !me.away ? 'Nearest to you:' : `Nearest to the middle of ${esc(me.town ? me.town.name : 'town')}:`}</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
+    </div>${plan.length || quick ? `<div class="now-b">${plan.length ? '<button class="ghost" data-act="plan-day">Plan my day</button>' : ''}${quick ? `<p>${pos && !me.away ? 'Nearest to you:' : `Nearest to the middle of ${esc(me.town ? me.town.name : 'town')}:`}</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>` : ''}</div>`;      // two halves, so a wide screen can set them side by side
   const next = today.length ? `<h2 class="sec">Next up today <span role="button" tabindex="0" aria-label="All of today's events" data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
   const g = guide || countyGuide();
   const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
@@ -1157,7 +1156,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 35;
+const APP_V = 36;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

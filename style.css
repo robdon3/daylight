@@ -34,6 +34,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 #app { position: fixed; top: 0; left: 0; right: 0; bottom: var(--lift); max-width: 520px; margin: 0 auto; display: flex; flex-direction: column;
   background: var(--bar, var(--bg)); }      /* --bar: the top of the sky. Newer iOS takes the status bar color of a Home Screen app from this element, so the regions inside paint their own background */
 #view, #mapwrap { background: var(--bg); }
+/* A folding phone launched unfolded (iPhone Duo) reports its outer screen, 466 x 678, for its first moments, and that is when iOS picks the color of the status column.
+   No phone is that wide and that short, so this matches only then: use the page color, as the unfolded layout does (in the wide rules, below). */
+@media (min-width: 441px) and (max-width: 539px) and (max-height: 720px) { #app { background: var(--bg); } }
 button, a, .chip, .row, label { touch-action: manipulation; }
 button, #tabs, .chip, .sky-top { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .chip:active, .ftile:active, .dcard:active, .ghost:active, .pill:active, .gear:active, #tabs button:active { transform: scale(.96); }
@@ -46,6 +49,9 @@ button, #tabs, .chip, .sky-top { -webkit-user-select: none; user-select: none; -
 .sky-top { display: flex; align-items: baseline; gap: 10px; }
 .wordmark { font: 700 20px/1 var(--serif); letter-spacing: .22em; }
 .sky-date { font-size: 13px; opacity: .9; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sky-date.fit { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; height: 1.4em; line-height: 1.4; }      /* one line high: the piece that does not fit wraps out of sight. Reversed so the date is the one to go */
+.sky-date.fit .lt { order: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sky-date.fit .dt { order: 2; margin-right: .3em; }
 .sky-wx { flex: none; font-size: 13px; font-weight: 700; }
 .gear { width: 36px; height: 36px; margin: -8px -8px -8px 0; display: grid; place-items: center; color: #fff; opacity: .9; align-self: center; }
 @media (max-width: 540px) { .sky-top { gap: 8px; } .wordmark { font-size: 17px; letter-spacing: .14em; } .sky-date .wk { display: none; } .gear { width: 32px; margin-right: -6px; } }      /* every phone held upright, the widest included */
@@ -108,6 +114,9 @@ label.lab { display: block; font: 700 11px var(--sans); letter-spacing: .1em; te
 .now { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
 .now b.big { display: block; font: 700 19px/1.25 var(--serif); }
 .now p { margin: 4px 0 0; color: var(--mute); font-size: 14px; }
+.now-b { margin-top: 12px; }
+.now-b > p { margin-top: 14px; }
+.now-b > p:first-child { margin-top: 2px; }
 .day { display: grid; gap: 12px; margin-top: 14px; }
 .dblock { display: grid; gap: 6px; }
 .dname { font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); }
@@ -477,6 +486,28 @@ h2.sec.lead { font-size: 14px; margin-top: 30px; }
   /* roomy desktop */
   @media (min-width: 1100px) and (min-height: 521px) {
     :root { --panel: 384px; --sheetw: 430px; }
+  }
+
+  /* a folding phone opened flat (iPhone Duo: 867 x 669 from the Home Screen): nearly square, with the hinge down the middle of the screen.
+     The rail on the left and the system's status column on the right are equally wide, so the middle of the page area is the hinge.
+     Panes meet there and nothing is centered across it. A page cannot ask iOS where the hinge is, so this goes by size. */
+  @media (max-width: 1000px) and (min-height: 521px) and (max-height: 720px) {
+    :root { --half: calc((100vw - var(--rail) - var(--safe-r)) / 2); --panel: var(--half); --sheetw: var(--half); --gut: 32px; }
+    #app { background: var(--bg); }      /* unfolded, iOS colors the status column from the page area or from #app, whichever it reads first: make them agree (and see the launch rule after #app, above) */
+    .split, .now, .welcome { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gut); }
+    .now { display: grid; max-width: none; align-items: start; }
+    .now-b { margin-top: 0; }
+    .now-a:only-child { grid-column: 1 / -1; }
+    .quick { grid-template-columns: repeat(3, 1fr); }
+    .rows { column-gap: 22px; }
+    .stats { column-gap: var(--gut); }
+    .page > .ghost, .page > .primary { min-width: 0; width: calc(50% - var(--gut) / 2); }
+    .page > .ghost + .ghost { margin-left: calc(var(--gut) - .28em); }      /* less the space between two buttons on a line */
+    .paper { columns: 2; column-gap: var(--gut); }
+    .welcome { max-width: none; }
+    #app.onboarding #view { padding-left: calc(var(--rail) + 28px); padding-right: calc(28px + var(--safe-r)); }
+    body #toast, body:has(#mapwrap:not([hidden])) #toast { left: calc(var(--rail) + var(--half) * 1.5); max-width: calc(var(--half) - 28px); }      /* over the right half, not across the hinge */
+    #ptr { left: calc(var(--rail) + var(--half) * 1.5); }
   }
 
   /* a phone on its side: little height, so everything gets thinner */
