@@ -85,7 +85,10 @@ source actually changed, so pull before you push.
 
 Installed on an iPhone's Home Screen it has no browser bar, so the header carries its own reload button, pages
 pull down to refresh, and sheets drag down to close. Test changes there too: an installed web app is laid out in a
-box shorter than the screen, which `--lift` in `style.css` corrects.
+box shorter than the screen, which `--lift` in `style.css` corrects. Since iOS 26.1 a web app that draws under the
+status bar (`black-translucent`) gets a system blur over the top of its page, so the app uses the `default` status bar
+style and colors the bar from the header. iOS reads that setting when the icon is added, so an older install keeps the
+blur until it is removed and added again (which also clears what that install had saved).
 
 Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10:30` fakes the clock for testing.
 

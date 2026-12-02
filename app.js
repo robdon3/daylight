@@ -74,7 +74,22 @@ const wideQ = matchMedia('(min-width: 700px), (min-width: 540px) and (orientatio
 const wide = () => wideQ.matches;
 const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;      // opened from the Home Screen: no address bar, no reload button, no back button
-if (installed) document.documentElement.classList.add('installed');
+// An install made before version 25 draws under the status bar; iOS lays that page out shorter than the screen (style.css, --lift).
+// A newer install starts below the status bar and needs none of it. The safe-area inset at the top tells the two apart.
+function fitScreen() {
+  if (!installed) return;
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top,0px);visibility:hidden';
+  document.body.append(probe);
+  const under = probe.getBoundingClientRect().height > 0, tall = innerHeight >= innerWidth;
+  probe.remove();
+  if (tall) document.documentElement.classList.toggle('installed', under);      // sideways there is no status bar to judge by: leave it as it was
+}
+fitScreen();
+function tintBar(color) {            // the system colors an opaque status bar from the page behind the app
+  if (!installed) return;
+  document.documentElement.style.background = color; document.body.style.background = color;
+}
 const FAKE_NOW = new URLSearchParams(location.search).get('now');   // ?now=2026-06-01T15:30 for testing
 const now = () => (FAKE_NOW ? new Date(FAKE_NOW) : new Date());
 const dayKey = (d = now()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -407,7 +422,7 @@ function arcPath(a, b) {
 let lightMsg = '';
 function renderSky() {
   const el = $('#sky');
-  if (!me.town) { el.innerHTML = ''; return; }
+  if (!me.town) { el.innerHTML = ''; tintBar('#0b1026'); return; }
   const t = now(), o = origin(), { rise, set } = sunTimes(o.lat, o.lon, t);
   let f = null, phase = 'day', msg = 'No sunrise or sunset here today.', short = '';
   if (rise) {
@@ -428,7 +443,7 @@ function renderSky() {
   root.dataset.phase = phase;
   root.dataset.wx = wx && (wx.code >= 3 || wx.rough) ? 'grey' : 'clear';
   const top = { night: '#0b1026', dawn: '#27356b', dusk: '#25275c', day: root.dataset.wx === 'grey' ? '#5d7186' : '#2f8fdf' }[phase];
-  $('meta[name="theme-color"]').setAttribute('content', top);
+  $('meta[name="theme-color"]').setAttribute('content', top); tintBar(top);
   let art = '';
   if (rise) {
     const fc = Math.min(1, Math.max(0, f)), [sx, sy] = arcXY(fc);
@@ -930,7 +945,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 24;
+const APP_V = 25;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1528,6 +1543,7 @@ function pinTapped(k) {
   if (wide()) { if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); }   // there is room beside the map, so show the details at once
 }
 function relayout() {                // the screen turned or the window changed shape
+  fitScreen();
   scrollTo(0, 0);                    // iPhones can leave the page nudged sideways after a turn
   if (tab !== 'map' || !map) { if (me.town && tab === 'guide') renderSky(); return; }
   map.invalidateSize(); drawMarkers(); renderDeck();

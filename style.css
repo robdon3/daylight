@@ -47,7 +47,7 @@ button, #tabs, .chip, .sky-top { -webkit-user-select: none; user-select: none; -
 .sky-date { font-size: 13px; opacity: .9; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sky-wx { flex: none; font-size: 13px; font-weight: 700; }
 .gear { width: 36px; height: 36px; margin: -8px -8px -8px 0; display: grid; place-items: center; color: #fff; opacity: .9; align-self: center; }
-@media (max-width: 430px) { .sky-top { gap: 8px; } .wordmark { font-size: 17px; letter-spacing: .14em; } .sky-date .wk { display: none; } }
+@media (max-width: 540px) { .sky-top { gap: 8px; } .wordmark { font-size: 17px; letter-spacing: .14em; } .sky-date .wk { display: none; } .gear { width: 32px; margin-right: -6px; } }      /* every phone held upright, the widest included */
 #sky svg.arc { display: block; width: 100%; height: auto; margin: 2px 0 0; overflow: visible; }
 .sky-msg { font: 600 17px/1.25 var(--serif); margin-top: 2px; }
 .sky-sub { font-size: 13px; opacity: .92; margin-top: 2px; }
