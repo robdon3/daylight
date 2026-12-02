@@ -46,6 +46,9 @@ def main():
             continue
         pops[r['STATE'] + r['COUNTY']] = int(r[year])
     counties = []
+    # The Census point for a county is the middle of its land. Where that lands far from anyone (an island chain that
+    # crosses the date line), open on the main town instead.
+    moved = {'02016': (53.874, -166.532)}      # Aleutians West: Unalaska
     for r in rows[1:]:
         if len(r) < len(head):
             continue
@@ -53,6 +56,8 @@ def main():
         states.setdefault(fips[:2], [usps, ''])
         counties.append([fips, r[col['NAME']].strip(), round(float(r[col['INTPTLAT']]), 3), round(float(r[col['INTPTLONG']]), 3),
                          pops.get(fips, 0)])
+    for c in counties:
+        if c[0] in moved: c[2], c[3] = moved[c[0]]
     for r in csv.DictReader(io.StringIO(text)):
         if r['COUNTY'] == '000' and r['STATE'] in states:
             states[r['STATE']][1] = r['STNAME']
