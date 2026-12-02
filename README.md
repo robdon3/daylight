@@ -6,7 +6,8 @@ A companion for where you live: the places, the people and what's happening, on 
 
 ## What it does
 
-- **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. One tap
+- **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. County borders are
+  drawn on it, and a button moves the app to whichever county you browse into. One tap
   filters it to an idea: tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
   or ZIP to go there. Save places, keep notes, share a place by link.
 - **Paper.** A daily front page for the county, laid out like a newspaper: the National Weather Service forecast and
@@ -93,6 +94,7 @@ The app keeps about one megabyte on the phone; each new area or edition replaces
 |---|---|---|
 | Weather | Open-Meteo | Your position rounded to about half a mile |
 | Map tiles | OpenStreetMap | The map squares you look at |
+| County borders (can be turned off in Settings) | U.S. Census Bureau's boundary service | The edges of the map view you are looking at |
 | Nearby places, outside a covered county | Overpass (OpenStreetMap) | Your position rounded to about a block |
 | The paper | National Weather Service, Open-Meteo, USGS, NOAA, FEMA, bible-api.com, and the newsrooms in `paper.json` | The county's center point, never your own position |
 | Finding a place | Open-Meteo geocoding | The county, city or ZIP you typed |

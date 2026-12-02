@@ -878,7 +878,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 17;
+const APP_V = 18;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1445,7 +1445,7 @@ function showMap() {
     map.attributionControl.setPrefix(false);
     if (canHover) L.control.zoom({ position: 'bottomright' }).addTo(map);
     let t;
-    map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); if (Date.now() < quiet) quiet = 0; else renderDeck(); offerHere(); }, 120); });   // a move the cards asked for leaves the cards alone
+    map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); if (Date.now() < quiet) quiet = 0; else renderDeck(); offerHere(); loadBorders(); }, 120); });   // a move the cards asked for leaves the cards alone
     const o = origin();
     map.setView([o.lat, o.lon], pos ? 16 : 14);
     mapFresh = false;
@@ -1454,13 +1454,71 @@ function showMap() {
   map.invalidateSize();
   if (focus) { map.setView([focus.lat, focus.lon], Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
   else if (mapFresh) { mapFresh = false; const o = origin(); map.setView([o.lat, o.lon], viewZoom || (pos ? 16 : 14)); }
-  moveMe(); drawMarkers(); renderDeck();
+  moveMe(); drawMarkers(); renderDeck(); loadBorders();
 }
+// ---- county borders: outlines of the counties in view, from the Census Bureau's boundary service (about 20 KB a view)
+let borderLayer = null, borderRenderer = null, borderHave = new Map(), borderBox = null, borderTol = 0, borderJob = 0, borderSig = '', centerCounty = null;
+const BORDERS = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/1/query?';
+function inRing(ring, x, y) {      // is the point inside this ring? (even-odd rule)
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+const inShape = (g, x, y) => (g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates]).some((poly) => inRing(poly[0], x, y) && !poly.slice(1).some((hole) => inRing(hole, x, y)));
+async function loadBorders() {
+  if (!map) return;
+  const z = map.getZoom();
+  if (me.borders === false || z < 8) { borderHave = new Map(); borderBox = null; drawBorders(); return; }
+  const view = map.getBounds(), tol = z >= 13 ? 0.0003 : z >= 11 ? 0.001 : 0.004;     // finer lines the closer you look
+  if (!(borderBox && borderTol === tol && borderBox.contains(view))) {
+    const b = view.pad(0.6), job = ++borderJob;
+    const q = new URLSearchParams({ geometry: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((n) => n.toFixed(3)).join(','), geometryType: 'esriGeometryEnvelope',
+      inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'GEOID,NAME', returnGeometry: true, outSR: 4326, geometryPrecision: 4, maxAllowableOffset: tol, f: 'geojson' });
+    try {
+      const j = await fetchJSON(BORDERS + q, {}, 12000);
+      if (job !== borderJob) return;
+      if (borderTol !== tol || borderHave.size > 120) borderHave = new Map();
+      for (const f of j.features || []) if (f.properties && /^\d{5}$/.test(f.properties.GEOID || '') && f.geometry && /Polygon$/.test(f.geometry.type)) borderHave.set(f.properties.GEOID, f);
+      borderBox = b; borderTol = tol;
+    } catch { /* no borders this time; the map is fine without them */ }
+  }
+  drawBorders();
+}
+function drawBorders() {
+  if (!map) return;
+  if (!borderLayer) {
+    map.createPane('borders');
+    Object.assign(map.getPane('borders').style, { zIndex: 350, pointerEvents: 'none' });      // under the pins, over the map
+    borderRenderer = L.svg({ pane: 'borders' });
+    borderLayer = L.layerGroup().addTo(map);
+  }
+  const dark = document.documentElement.dataset.theme === 'dark', mine = me.county ? me.county.fips : '';
+  const sig = `${[...borderHave.keys()].join()}|${mine}|${dark}|${borderTol}`;
+  if (sig !== borderSig) {
+    borderSig = sig;
+    borderLayer.clearLayers();
+    for (const [id, f] of borderHave) {            // the county the app is set to gets a solid line; its neighbors a dashed one
+      const on = id === mine;
+      L.geoJSON(f, { renderer: borderRenderer, pane: 'borders', interactive: false,
+        style: { fill: false, color: dark ? '#ffd766' : '#7a4f00', weight: on ? 3 : 1.6, opacity: on ? 0.95 : 0.6, dashArray: on ? null : '5 6' } }).addTo(borderLayer);
+    }
+  }
+  const c = map.getCenter();
+  centerCounty = null;
+  for (const [id, f] of borderHave) if (inShape(f.geometry, c.lng, c.lat)) { centerCounty = { fips: id, name: String(f.properties.NAME || '').slice(0, 60) }; break; }
+  offerHere();
+}
+
 let viewZoom = 0;                  // keeps your zoom when you ask the app to follow the map
-function offerHere() {             // looking well away from where the app is set: offer to move it here. Only ever on your tap
-  const c = map.getCenter(), b = pack && pack.bbox;
-  const away = b ? c.lat < b[0] || c.lat > b[2] || c.lng < b[1] || c.lng > b[3] : !!liveSpot && km(c.lat, c.lng, liveSpot.lat, liveSpot.lon) > 3;
-  $('#here').hidden = !(away && loadState === 'ready' && map.getZoom() >= 10);
+function offerHere() {             // looking at another county, or well away from what is loaded: offer to move the app here. Only ever on your tap
+  const c = map.getCenter(), b = pack && pack.bbox, el = $('#here');
+  const other = centerCounty && me.county && centerCounty.fips !== me.county.fips ? centerCounty : null;
+  const far = pack ? (centerCounty ? false : c.lat < b[0] || c.lat > b[2] || c.lng < b[1] || c.lng > b[3]) : !!liveSpot && km(c.lat, c.lng, liveSpot.lat, liveSpot.lon) > 3;
+  el.textContent = other && other.name ? `Update to ${other.name}` : 'Update to this area';
+  el.hidden = !((other || far) && loadState === 'ready' && map.getZoom() >= 9);
 }
 async function goHere() {          // make the middle of the map the place: its county, its paper, its events and guide
   const c = map.getCenter(), at = { lat: +c.lat.toFixed(4), lon: +c.lng.toFixed(4) };
@@ -1619,6 +1677,8 @@ function settingsSheet() {
     <p class="fine">${esc(pack ? `You're using the ${pack.name} pack: ${places.length.toLocaleString()} places${events.length ? ` and ${events.length} upcoming events` : ''}.` : `There is no county pack here, so ${places.length.toLocaleString()} places were read live from OpenStreetMap around ${me.town ? me.town.name : 'you'}.`)}</p>
     <label class="toggle"><span>Use my location<br><span class="fine">Sorts by what's near you and stamps places you reach.</span></span>
       <input type="checkbox" id="uselocation" ${me.useLocation ? 'checked' : ''}></label>
+    <label class="toggle"><span>County borders on the map<br><span class="fine">Outlines from the Census Bureau, read for the area in view.</span></span>
+      <input type="checkbox" id="useborders" ${me.borders === false ? '' : 'checked'}></label>
     <label class="toggle"><span>Verse of the day in the paper<br><span class="fine">A passage from Proverbs, World English Bible.</span></span>
       <input type="checkbox" id="useverse" ${me.verse === false ? '' : 'checked'}></label>
     <h4>Place</h4>
@@ -1633,12 +1693,13 @@ function settingsSheet() {
     <button class="ghost" data-act="clear-cache">Clear downloaded data</button>
     <h4>Privacy</h4>
     <p class="fine">There is no account and no Daylight server. Your circles, plans, notes, saved places and stamps live only in this browser.
-      Your position stays on this device. Three things go out: a weather request with your position rounded to about half a mile, map tiles from OpenStreetMap,
+      Your position stays on this device. Four things go out: a weather request with your position rounded to about half a mile, map tiles from OpenStreetMap,
+      the part of the map you are looking at to the Census Bureau for county borders (you can turn that off above),
       and, outside a covered county, one request for nearby places with your position rounded to about a block.
       The paper asks its sources for the county as a whole, not for where you are standing.</p>
     <h4>Sources</h4>
     <p class="fine">Places: © OpenStreetMap contributors${pack ? ' and Arlington County open data' : ''}. Weather: Open-Meteo and the National Weather Service.
-      Events: the calendars named on the Happening tab. The paper: the outlets named under each item.</p>`);
+      County borders: U.S. Census Bureau. Events: the calendars named on the Happening tab. The paper: the outlets named under each item.</p>`);
   showStorage();
 }
 
@@ -1816,6 +1877,7 @@ document.addEventListener('input', (ev) => {
   else if (t.id === 'mwhere') { $('#mpid').value = ''; $('#msugg').innerHTML = suggest(t.value).map((p) => `<button type="button" data-act="pick-place" data-id="${esc(p.id)}">${esc(p.name)} <small>${esc(KIND[p.kind])}${distLabel(p) ? ' · ' + esc(distLabel(p)) : ''}</small></button>`).join(''); }
 });
 document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'useborders') { me.borders = ev.target.checked; save(); borderBox = null; loadBorders(); return; }
   if (ev.target.id === 'useverse') { me.verse = ev.target.checked; save(); paper = null; localStorage.removeItem(K_PAPER); return; }
   if (ev.target.id !== 'uselocation') return;
   me.useLocation = ev.target.checked; save();
