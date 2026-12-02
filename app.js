@@ -69,6 +69,10 @@ const K_ME = 'daylight.me', K_OLD = 'daylight.state', K_WEATHER = 'daylight.weat
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
+// Wide: a phone on its side, a tablet, a desktop window. Things sit side by side instead of stacked. The same test is in style.css.
+const wideQ = matchMedia('(min-width: 700px), (min-width: 540px) and (orientation: landscape)');
+const wide = () => wideQ.matches;
+const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 const FAKE_NOW = new URLSearchParams(location.search).get('now');   // ?now=2026-06-01T15:30 for testing
 const now = () => (FAKE_NOW ? new Date(FAKE_NOW) : new Date());
 const dayKey = (d = now()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -435,7 +439,7 @@ function renderSky() {
     art += `<text x="${ARC.x1}" y="${ARC.base + 17}" text-anchor="middle" font-size="12" fill="#fff">${clock(set)}</text>`;
   }
   const where = pack ? `${pack.name}, ${pack.admin}` : `${me.town.name}${me.town.admin ? ', ' + me.town.admin : ''}`;
-  const full = tab === 'guide';
+  const full = tab === 'guide' && !wide();
   const alert = paper && paper.key === paperKey() && paper.nws && paper.nws.alerts[0];
   const line = alert ? `⚠ ${alert.event}` : full ? t.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
     : [t.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }), short, wx ? `${wx.temp}°` : ''].filter(Boolean).join('  ·  ');
@@ -454,7 +458,7 @@ function renderSky() {
 // ------------------------------------------------------------------ views
 const PIN = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 22s-7-6.4-7-12a7 7 0 0 1 14 0c0 5.6-7 12-7 12zm0-9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>';
 function viewWelcome() {
-  return `<div class="welcome">
+  return `<div class="welcome"><div class="pitch">
     <h1>DAYLIGHT</h1>
     <p class="tag">A companion for where you live.</p>
     <ul class="steps">
@@ -462,14 +466,14 @@ function viewWelcome() {
       <li>What's happening this week, from the calendars that publish it.</li>
       <li>A plain guide to getting things done in your county.</li>
       <li>Your circles, your plans, the places you've been.</li>
-    </ul>
+    </ul></div><div class="start">
     <button class="primary" data-act="ob-locate">Use my location</button>
     <div class="or">or find any county, city or ZIP in the United States</div>
     <form data-form="where"><input id="pq" type="search" aria-label="County, city or ZIP code" placeholder="Loudoun County, Austin, 60614…" autocomplete="off" enterkeyhint="search"><button>Go</button></form>
     <div class="sugg" id="pres" aria-live="polite"></div>
     <div class="err" id="ob-err"></div>
     <p class="fine">No account. What you save stays in this browser. Your location is used on this device to sort what's near you.</p>
-  </div>`;
+  </div></div>`;
 }
 function eventRow(e) {
   const [label, color] = ECAT[catOf(e)] || ['Event', '#6b7280'];
@@ -508,11 +512,11 @@ function viewEvents() {
     Always check the organizer's page before you go. <span class="ev" data-act="refresh" style="text-decoration:underline;cursor:pointer">Refresh now</span></p>` : '';
   const cals = (guide || countyGuide()).calendars || [];
   const more = cals.length ? `<h2 class="sec">More calendars <span>open on their own sites</span></h2><ul class="rows">${cals.map(linkRow).join('')}</ul>` : '';
-  return `<button class="primary slim" data-act="meetup">Make a plan</button>
+  return `<div class="split"><aside class="side"><button class="primary slim" data-act="meetup">Make a plan</button>
     <input class="field" style="margin-top:10px" type="search" id="eq" placeholder="Search what's happening" value="${esc(eq)}" autocomplete="off">
-    <div class="pills">${pills}</div><div class="pills">${cats}</div>
+    <div class="pills">${pills}</div><div class="pills">${cats}</div></aside><div class="main-col">
     <h2 class="sec">${esc(plural(list.length, 'thing'))} <span>${esc({ today: 'rest of today', tomorrow: 'tomorrow', weekend: 'this weekend', week: 'next 7 days', all: 'next two months' }[range])}</span></h2>
-    ${body}${src}${more}`;
+    ${body}${src}${more}</div></div>`;
 }
 function linkRow(i) {
   const tel = i.u.startsWith('tel:');
@@ -555,7 +559,7 @@ function viewMine() {
     <h2 class="sec">Saved places <span>${saved.length || ''}</span></h2>
     ${saved.length ? `<ul class="rows">${saved.map(placeRow).join('')}</ul>` : '<p class="empty">Tap any place on the map and save it.</p>'}
     <h2 class="sec">Where I've been <span>${plural(places.filter((p) => me.been[p.id]).length, 'place')}</span></h2>
-    ${been || '<p class="empty">Places you stand at while Daylight is open get stamped here.</p>'}
+    ${been ? `<div class="stats">${been}</div>` : '<p class="empty">Places you stand at while Daylight is open get stamped here.</p>'}
     <h2 class="sec">My shortcuts</h2>
     ${(me.links || []).length ? `<ul class="rows">${me.links.map((l) => `<li><div class="row" style="--c:var(--line)">
       <a class="main" href="${esc(l.u)}" target="_blank" rel="noopener" style="text-decoration:none"><b>${esc(l.t)}</b><small>${esc(l.u.replace(/^https?:\/\/(www\.)?/, ''))}</small></a>
@@ -576,7 +580,7 @@ function render() {
   if (ob) { if (!$('#pq')) { $('#view').innerHTML = viewWelcome(); loadCounties().catch(() => {}); } return; }
   if (onMap) return showMap();
   const keep = $('#view').dataset.tab === tab ? $('#view').scrollTop : 0;
-  $('#view').innerHTML = tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine();
+  $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine()}</div>`;
   $('#view').dataset.tab = tab;
   $('#view').scrollTop = keep;
 }
@@ -858,7 +862,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 11;
+const APP_V = 12;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1248,8 +1252,20 @@ function renderDeck() {
   head.innerHTML = note ? `<span class="what"><b>${esc(filterName())}</b>${esc(note)}</span><span id="deckpos"></span>` : '';
   deckTo(false); markChosen();
 }
-function deckTo(smooth) {            // bring the chosen card to the front of the row
+function deckTo(smooth) {            // bring the chosen card to the front of the row (or into sight, where the cards are a column)
   const deck = $('#deck'), li = [...deck.children].find((x) => x.dataset.k && x.dataset.k === chosen);
+  const i0 = deckKeys.indexOf(chosen);
+  if ($('#deckpos')) $('#deckpos').textContent = i0 >= 0 && deckKeys.length > 1 ? `${i0 + 1} of ${deckKeys.length}` : '';
+  if (wide()) {
+    deck.scrollLeft = 0;
+    if (!li) deck.scrollTop = 0;
+    else if (li.offsetTop < deck.scrollTop || li.offsetTop + li.offsetHeight > deck.scrollTop + deck.clientHeight) {
+      const top = Math.max(0, li.offsetTop - 8);
+      if (smooth && deck.scrollTo) deck.scrollTo({ top, behavior: 'smooth' }); else deck.scrollTop = top;
+    }
+    return;
+  }
+  deck.scrollTop = 0;
   const left = Math.max(0, Math.min(li ? li.offsetLeft - 14 : 0, deck.scrollWidth - deck.clientWidth));
   deckAt = left;                     // where the row was put, so its own scrolling is not read as a swipe
   if (smooth && deck.scrollTo) deck.scrollTo({ left, behavior: 'smooth' }); else deck.scrollLeft = left;
@@ -1273,21 +1289,34 @@ function choose(k, follow) {         // a card came to the front: light its pin,
   markChosen();
   if (follow) bringIntoView(thingOf(k));
 }
-function seenBox(side = 24) {                 // the part of the map you can see: the search bar and the cards cover its top and bottom
-  if (!map) return null;
+function cover() {                   // how much of the map the search bar and the cards hide, top and bottom
   const s = map.getSize();
-  return s.y < 420 ? map.getBounds() : L.latLngBounds(map.containerPointToLatLng([side, 126 + side / 2]), map.containerPointToLatLng([s.x - side, s.y - 176]));
+  return wide() ? [10, 10] : s.y < 420 ? [0, 0] : [126, 176];
+}
+function seenBox(side = 24) {        // the part of the map you can actually see
+  if (!map) return null;
+  const s = map.getSize(), [top, bottom] = cover();
+  if (s.y - top - bottom - side < 90 || s.x - 2 * side < 90) return map.getBounds();
+  return L.latLngBounds(map.containerPointToLatLng([side, top + side / 2]), map.containerPointToLatLng([s.x - side, s.y - bottom]));
 }
 function bringIntoView(x) {
   if (!map || !x || x.lat == null || seenBox(84).contains([x.lat, x.lon])) return;   // room for the name above the pin
-  const s = map.getSize(), pt = map.latLngToContainerPoint([x.lat, x.lon]);
+  const [top, bottom] = cover(), pt = map.latLngToContainerPoint([x.lat, x.lon]);
   quiet = Date.now() + 1500;
-  map.panTo(map.containerPointToLatLng(pt.add([0, s.y < 420 ? 0 : 25])));
+  map.panTo(map.containerPointToLatLng(pt.add([0, (bottom - top) / 2])));
 }
-function pinTapped(k) { chosen = k; chosenAuto = false; renderDeck(); bringIntoView(thingOf(k)); }
+function pinTapped(k) {
+  chosen = k; chosenAuto = false; renderDeck(); bringIntoView(thingOf(k));
+  if (wide()) { if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); }   // there is room beside the map, so show the details at once
+}
+function relayout() {                // the screen turned or the window changed shape
+  scrollTo(0, 0);                    // iPhones can leave the page nudged sideways after a turn
+  if (tab !== 'map' || !map) { if (me.town && tab === 'guide') renderSky(); return; }
+  map.invalidateSize(); drawMarkers(); renderDeck();
+}
 function deckScrolled() {
   const deck = $('#deck');
-  if (!deckKeys.length || Math.abs(deck.scrollLeft - deckAt) < 3) return;
+  if (wide() || !deckKeys.length || Math.abs(deck.scrollLeft - deckAt) < 3) return;
   deckAt = -99;
   let best = null, gap = Infinity;
   for (const li of deck.children) { const g = Math.abs(li.offsetLeft - 14 - deck.scrollLeft); if (g < gap) { gap = g; best = li; } }
@@ -1302,6 +1331,7 @@ function showMap() {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
     layer = L.layerGroup().addTo(map);
     map.attributionControl.setPrefix(false);
+    if (canHover) L.control.zoom({ position: 'bottomright' }).addTo(map);
     let t;
     map.on('moveend', () => { clearTimeout(t); t = setTimeout(() => { drawMarkers(); if (Date.now() < quiet) quiet = 0; else renderDeck(); offerHere(); }, 120); });   // a move the cards asked for leaves the cards alone
     const o = origin();
@@ -1350,7 +1380,7 @@ function drawMarkers() {
 }
 
 // ------------------------------------------------------------------ sheets and toasts
-function openSheet(html) { $('#sheet').innerHTML = html; $('#sheet').hidden = false; $('#backdrop').hidden = false; $('#sheet').scrollTop = 0; }
+function openSheet(html) { $('#sheet').innerHTML = '<button class="sh-x" data-act="close-sheet" aria-label="Close">×</button>' + html; $('#sheet').hidden = false; $('#backdrop').hidden = false; $('#sheet').scrollTop = 0; }
 function closeSheet() { $('#sheet').hidden = true; $('#backdrop').hidden = true; }
 function toast(msg) {
   const t = $('#toast');
@@ -1565,7 +1595,7 @@ const ACTIONS = {
     if (packFor(p) !== pack || (!pack && loadedFor !== liveKey(p))) loadData(true);
   },
   filter: (el) => { filter = el.dataset.k; resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck(); },
-  card: (el) => { const k = el.dataset.k; if (k !== chosen) { choose(k, false); deckTo(true); } if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); },
+  card: (el) => { const k = el.dataset.k; if (k !== chosen || wide()) { choose(k, wide()); deckTo(true); } if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); },
   'card-save': (el) => {
     const id = el.dataset.id;
     if (me.saved[id]) delete me.saved[id]; else me.saved[id] = 1;
@@ -1672,6 +1702,16 @@ document.addEventListener('change', (ev) => {
 // ------------------------------------------------------------------ start
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('keys'); });
 addEventListener('pointerdown', () => document.body.classList.remove('keys'));
+wideQ.addEventListener('change', () => { relayout(); setTimeout(relayout, 350); });
+addEventListener('orientationchange', () => setTimeout(relayout, 350));
+if (canHover) $('#deck').addEventListener('mouseover', (e) => {      // with a mouse, pointing at a card points at its pin
+  const li = e.target.closest('li[data-k]');
+  if (li && wide() && li.dataset.k !== chosen && $('#sheet').hidden) choose(li.dataset.k, false);
+});
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#sheet').hidden) { closeSheet(); return; }
+  if (e.key === '/' && tab === 'map' && me.town && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); $('#search').focus(); }
+});
 $('#deck').addEventListener('scroll', () => { clearTimeout(deckTimer); deckTimer = setTimeout(deckScrolled, 110); }, { passive: true });
 function readInvite() {
   const m = /^#m=(.+)$/.exec(location.hash);
