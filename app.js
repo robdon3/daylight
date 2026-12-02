@@ -204,7 +204,7 @@ let me = (() => {
 const save = () => writeJSON(K_ME, me);
 let pos = null;                         // where you are right now {lat, lon, acc}; kept in memory only
 let wx = readJSON(K_WEATHER);
-let tab = 'map';
+let tab = 'guide';                 // the app opens on the Guide: what fits right now, before the map
 let pack = null, guide = null, eventsMeta = null, paperCfg = null, loadState = 'idle', loadedFor = '';
 let places = [], byId = new Map(), placeByName = new Map(), events = [];
 const origin = () => (!me.away && pos) || me.town || { lat: PACKS[0].center[0], lon: PACKS[0].center[1] };
@@ -572,7 +572,7 @@ function viewGuide() {
   const day = plan.length ? `<div class="day">${plan.map((b) => `<div class="dblock${b.on ? ' on' : ''}"><span class="dname">${b.on ? 'Now · ' : ''}${esc(b.name)}${b.on ? '' : `<small>from ${esc(hm(b.from))}</small>`}</span><div class="dopts">${b.items.map((x) => opt(x, b)).join('')}</div></div>`).join('')}</div>` : '';
   const nowCard = `<div class="now"><b class="big">${esc(wx ? `${wx.temp}° and ${wx.text}` : lightMsg)}</b>
     ${cue ? `<p>${esc(cue)}</p>` : ''}
-    ${day}
+    ${day || (loadState === 'loading' ? '<p style="margin-top:12px">Finding what is near you…</p>' : '')}
     ${plan.length ? '<button class="ghost" data-act="plan-day" style="margin-top:12px">Plan my day</button>' : ''}
     ${quick ? `<p style="margin-top:14px">Nearest to you:</p><div class="quick" style="margin-top:6px">${quick}</div>` : ''}</div>`;
   const next = today.length ? `<h2 class="sec">Next up today <span data-act="tab" data-tab="events" style="cursor:pointer">all ›</span></h2><ul class="rows">${today.map(eventRow).join('')}</ul>` : '';
@@ -1040,7 +1040,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 27;
+const APP_V = 28;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

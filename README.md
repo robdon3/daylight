@@ -6,6 +6,9 @@ A companion for where you live: the places, the people and what's happening, on 
 
 ## What it does
 
+- **Guide.** Opens with the shape of your day: what fits the part of the day you are in (lunch at midday, coffee in the
+  afternoon, the gym or a drink after work), counted for what is open within a walk. Then how to get things done in the county, with "nearest" buttons, and hand-offs that open the usual apps for
+  food, hotels, cars, jobs and buying and selling with your town already filled in.
 - **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. County borders are
   drawn on it, and a button moves the app to whichever county you browse into. One tap
   filters it to an idea: breakfast, lunch, dinner, coffee, drinks, dessert, tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
@@ -16,9 +19,6 @@ A companion for where you live: the places, the people and what's happening, on 
   gauge, tides), federal disaster declarations and a verse. Nobody writes it: it is assembled on the phone from the
   sources named under each item. Share the edition by link.
 - **Happening.** What is on today, tomorrow and this weekend, from the calendars that publish a feed, plus your own plans.
-- **Guide.** Opens with the shape of your day: what fits the part of the day you are in (lunch at midday, coffee in the
-  afternoon, the gym or a drink after work), counted for what is open within a walk. Then how to get things done in the county, with "nearest" buttons, and hand-offs that open the usual apps for
-  food, hotels, cars, jobs and buying and selling with your town already filled in.
 - **Mine.** "Plan my day" drafts a plan with one stop for each part of the day (your saved places first, then the
   nearest that are open at that hour), which you swap or skip before saving. Plans with several stops that you share as a link, circles, saved places, where you've been, and shortcuts
   to anything else you use.
