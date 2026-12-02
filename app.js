@@ -411,7 +411,7 @@ function renderSky() {
     const near = (d) => Math.abs(t - d) < 40 * 60000;
     phase = near(rise) ? 'dawn' : near(set) ? 'dusk' : f > 0 && f < 1 ? 'day' : 'night';
     const hm = (ms) => `${Math.floor(ms / 3600e3)}h ${pad(Math.floor(ms % 3600e3 / 60000))}m`;
-    if (f < 0) { msg = `First light in ${hm(rise - t)}`; short = msg; }
+    if (f < 0) { msg = `First light in ${hm(rise - t)}`; short = `sun up ${clock(rise)}`; }
     else if (f > 1) {
       const r2 = sunTimes(o.lat, o.lon, addDays(t, 1)).rise;
       msg = `The sun is down. First light ${r2 ? clock(r2) : 'tomorrow'}.`; short = `sun up ${r2 ? clock(r2) : 'tomorrow'}`;
@@ -445,11 +445,13 @@ function renderSky() {
   const where = pack ? `${pack.name}, ${pack.admin}` : `${me.town.name}${me.town.admin ? ', ' + me.town.admin : ''}`;
   const full = tab === 'guide' && !wide();
   const alert = paper && paper.key === paperKey() && paper.nws && paper.nws.alerts[0];
-  const line = alert ? `⚠ ${alert.event}` : full ? t.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
-    : [t.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }), short, wx ? `${wx.temp}°` : ''].filter(Boolean).join('  ·  ');
+  // the weather sits in its own slot so a narrow screen can never cut it off; the weekday is the first thing to go
+  const line = alert ? esc(`⚠ ${alert.event}`) : full ? esc(t.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))
+    : `<span class="wk">${esc(t.toLocaleDateString([], { weekday: 'short' }))}, </span>${esc([t.toLocaleDateString([], { month: 'short', day: 'numeric' }), short].filter(Boolean).join(' · '))}`;
+  const temp = wx && !full ? `<span class="sky-wx" title="${esc(wx.text)}" aria-label="${wx.temp} degrees, ${esc(wx.text)}">${wx.temp}°</span>` : '';
   el.innerHTML = `
     <div class="sky-top"><span class="wordmark">DAYLIGHT</span>
-      <span class="sky-date${alert ? ' alert' : ''}"${alert ? ' data-act="tab" data-tab="paper"' : ''}>${esc(line)}</span>
+      <span class="sky-date${alert ? ' alert' : ''}"${alert ? ' data-act="tab" data-tab="paper"' : ''}>${line}</span>${temp}
       <button class="gear" data-act="settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
       </button></div>
@@ -876,7 +878,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 16;
+const APP_V = 17;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
