@@ -321,6 +321,11 @@ body:has(#mapwrap:not([hidden])) #toast { bottom: calc(262px + var(--safe-b) + v
 /* ------------------------------------------------------------------ anywhere: place search, ideas, plans */
 .chip.where { background: var(--sun); color: var(--sun-ink); border-color: var(--sun); gap: 4px; }
 .chip.all { font-weight: 700; }
+.chip.all.pin { position: sticky; left: 0; z-index: 2; padding: 7px 11px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.chip.all.pin .badge { position: absolute; top: 4px; right: 5px; }
+#chips .sep { flex: none; width: 1.5px; margin: 7px 3px; border-radius: 1px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
+#chips { scroll-padding-left: 60px; overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(to right, transparent 10px, #000 10px); mask-image: linear-gradient(to right, transparent 10px, #000 10px); }      /* nothing peeks out to the left of the pinned funnel */
 .chip .x { margin-left: 1px; font-size: 16px; line-height: 13px; opacity: .75; }
 .chip .badge { width: 7px; height: 7px; border-radius: 50%; background: var(--sun); }
 .ftiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

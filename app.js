@@ -930,7 +930,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 23;
+const APP_V = 24;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1348,16 +1348,33 @@ function filterMeta(k) {           // [key, label, color] for any filter
   const idea = ideaOf(k), g = GROUPS.find(([id]) => id === k);
   return idea ? [k, idea[1], idea[2]] : g ? [k, g[1], g[2]] : [k, 'Here', ''];
 }
+const FUNNEL = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6.2 7.6V19l-3.6-1.8v-4.6z"/></svg>';
+let chipsFor = '';                   // the filter the row was last drawn for, to know when to bring a chip to the middle
 function renderChips() {
   const chip = ([k, label, color]) => { const on = filter === k && !query; return `<button class="chip${on ? ' on' : ''}" data-act="filter" data-row="1" data-k="${k}" aria-pressed="${on}"${on && k !== 'near' ? ` aria-label="${esc(label)}, showing. Tap to clear"` : ''}>${color ? `<i style="--k:${color}"></i>` : ''}${esc(label)}${on && k !== 'near' ? '<span class="x" aria-hidden="true">×</span>' : ''}</button>`; };
   const where = `<button class="chip where" data-act="where" aria-label="Change place. Now showing ${esc(hereName())}">${PIN}${esc(hereName().replace(/ County$/, ' Co.'))}</button>`;
-  const all = `<button class="chip all" data-act="filters" aria-label="All filters${hideShut ? '. Closed places are hidden' : ''}">${SLIDERS}Filters${hideShut ? '<span class="badge"></span>' : ''}</button>`;
-  const quick = ['near', ...ideaOrder().slice(0, 4).map((i) => i[0])];                    // what suits the hour
-  const cur = !query && !quick.includes(filter) ? chip(filterMeta(filter)) : '';        // your own pick, if it is not one of those
-  const row = $('#chips');
-  row.innerHTML = where + all + cur + quick.map((k) => chip(filterMeta(k))).join('');
+  const row = $('#chips'), swipe = !(wide() && innerHeight > 520);      // a phone swipes through every filter; a desktop window shows a few and keeps the rest in the panel
+  const sep = '<span class="sep" aria-hidden="true"></span>';
+  let chips;
+  if (swipe) {
+    const kinds = GROUPS.filter(([id]) => places.some((p) => p.g.id === id)).map(([id]) => id);
+    chips = chip(filterMeta('near')) + ideaOrder().map((i) => chip(filterMeta(i[0]))).join('') + sep
+      + chip(filterMeta('events')) + (Object.keys(me.saved).length ? chip(filterMeta('saved')) : '') + (kinds.length ? sep : '') + kinds.map((k) => chip(filterMeta(k))).join('');
+  } else {
+    const quick = ['near', ...ideaOrder().slice(0, 4).map((i) => i[0])];
+    chips = (!query && !quick.includes(filter) ? chip(filterMeta(filter)) : '') + quick.map((k) => chip(filterMeta(k))).join('');
+  }
+  // the funnel stays put at the left edge while the filters slide past it, so the full list is always one tap away
+  const all = `<button class="chip all${swipe ? ' pin' : ''}" data-act="filters" aria-label="All filters${hideShut ? '. Closed places are hidden' : ''}">${swipe ? FUNNEL : SLIDERS + 'Filters'}${hideShut ? '<span class="badge"></span>' : ''}</button>`;
+  const at = row.scrollLeft, now = query ? '?' : filter;
+  row.innerHTML = swipe ? all + where + chips : where + all + chips;      // on a phone the funnel is first, so it never moves
+  row.scrollLeft = at;                               // stay where your thumb left it
   const on = row.querySelector('.chip.on');
-  row.scrollLeft = on && on.offsetLeft + on.offsetWidth > row.clientWidth ? on.offsetLeft - 96 : 0;       // keep the one in use in sight
+  if (swipe && on && now !== chipsFor) {             // a new pick slides to the middle, with its neighbors in reach on both sides
+    const left = filter === 'near' ? 0 : Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);
+    if (chipsFor && row.scrollTo) row.scrollTo({ left, behavior: 'smooth' }); else row.scrollLeft = left;
+  }
+  chipsFor = now;
 }
 function filterSheet() {           // every filter, grouped, with how many are on the part of the map you are looking at
   const box = seenBox(), inBox = (x) => !box || box.contains([x.lat, x.lon]);
