@@ -927,7 +927,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 21;
+const APP_V = 22;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1312,15 +1312,21 @@ function viewPaper() {
 
 // ------------------------------------------------------------------ explore (the map)
 let map = null, layer = null, meMarker = null, canvas = null, filter = 'near', query = '', mapFresh = true, focus = null;
+let hideShut = false;               // "hide places that are closed now", from the filter sheet
+function placesOf(k) {             // the places one filter covers
+  if (k === 'near') return places.filter((p) => NEAR_GROUPS.includes(p.g.id));
+  if (k === 'saved') return places.filter((p) => me.saved[p.id]);
+  if (k === 'events') return [];
+  const idea = ideaOf(k);
+  if (idea) return places.filter((p) => idea[3].includes(p.kind) && (!idea[5] || idea[5](p)));
+  return places.filter((p) => p.g.id === k);
+}
+const notShut = (p) => { const st = openState(p); return !(st && !st.open); };       // open, or the map does not say
 function shownPlaces() {
   const q = query.trim().toLowerCase();
   if (q) { const words = q.split(/\s+/); return places.filter((p) => { const hay = `${p.name} ${KIND[p.kind]} ${p.g.title} ${p.extra}`.toLowerCase(); return words.every((w) => hay.includes(w)); }); }
-  if (filter === 'near') return places.filter((p) => NEAR_GROUPS.includes(p.g.id));
-  if (filter === 'saved') return places.filter((p) => me.saved[p.id]);
-  if (filter === 'events') return [];
-  const idea = ideaOf(filter);
-  if (idea) return places.filter((p) => idea[3].includes(p.kind) && (!idea[5] || idea[5](p)));
-  return places.filter((p) => p.g.id === filter);
+  const list = placesOf(filter);
+  return hideShut && filter !== 'saved' ? list.filter(notShut) : list;
 }
 function shownEvents() {           // events with a spot on the map, for the current chip
   const mine = (e) => e.mine && e.E > now(), idea = ideaOf(filter), live = allEvents().filter((e) => !e.off);
@@ -1329,12 +1335,42 @@ function shownEvents() {           // events with a spot on the map, for the cur
   const win = filter === 'events' ? rangeOf('week') : [now(), addDays(startOfDay(now()), 2)];
   return live.filter((e) => e.lat != null && (inRange(e, win) || mine(e)));
 }
+// Choosing what the map shows: a short row with the few filters that suit the hour, and one sheet that holds them all in groups.
+const SLIDERS = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+const FOOD = ['breakfast', 'lunch', 'dinner', 'coffee', 'drinks', 'dessert'], TODO = ['tonight', 'date', 'kids', 'free', 'rainy', 'outside'];
+function filterMeta(k) {           // [key, label, color] for any filter
+  if (k === 'near') return ['near', me.away || !pos ? 'Around here' : 'Near me', ''];
+  if (k === 'saved') return ['saved', 'Saved', '#ffc94a'];
+  if (k === 'events') return ['events', 'Happening', '#ffc94a'];
+  const idea = ideaOf(k), g = GROUPS.find(([id]) => id === k);
+  return idea ? [k, idea[1], idea[2]] : g ? [k, g[1], g[2]] : [k, 'Here', ''];
+}
 function renderChips() {
-  const chip = (k, label, color) => `<button class="chip${filter === k && !query ? ' on' : ''}" data-act="filter" data-k="${k}">${color ? `<i style="--k:${color}"></i>` : ''}${esc(label)}</button>`;
+  const chip = ([k, label, color]) => { const on = filter === k && !query; return `<button class="chip${on ? ' on' : ''}" data-act="filter" data-row="1" data-k="${k}" aria-pressed="${on}"${on && k !== 'near' ? ` aria-label="${esc(label)}, showing. Tap to clear"` : ''}>${color ? `<i style="--k:${color}"></i>` : ''}${esc(label)}${on && k !== 'near' ? '<span class="x" aria-hidden="true">×</span>' : ''}</button>`; };
   const where = `<button class="chip where" data-act="where" aria-label="Change place. Now showing ${esc(hereName())}">${PIN}${esc(hereName().replace(/ County$/, ' Co.'))}</button>`;
-  $('#chips').innerHTML = where + chip('near', me.away || !pos ? 'Around here' : 'Near me') + ideaOrder().map(([k, label, color]) => chip(k, label, color)).join('')
-    + chip('events', 'Happening', '#ffc94a') + (Object.keys(me.saved).length ? chip('saved', 'Saved') : '')
-    + GROUPS.filter(([id]) => places.some((p) => p.g.id === id)).map(([id, title, color]) => chip(id, title, color)).join('');
+  const all = `<button class="chip all" data-act="filters" aria-label="All filters${hideShut ? '. Closed places are hidden' : ''}">${SLIDERS}Filters${hideShut ? '<span class="badge"></span>' : ''}</button>`;
+  const quick = ['near', ...ideaOrder().slice(0, 4).map((i) => i[0])];                    // what suits the hour
+  const cur = !query && !quick.includes(filter) ? chip(filterMeta(filter)) : '';        // your own pick, if it is not one of those
+  const row = $('#chips');
+  row.innerHTML = where + all + cur + quick.map((k) => chip(filterMeta(k))).join('');
+  const on = row.querySelector('.chip.on');
+  row.scrollLeft = on && on.offsetLeft + on.offsetWidth > row.clientWidth ? on.offsetLeft - 96 : 0;       // keep the one in use in sight
+}
+function filterSheet() {           // every filter, grouped, with how many are on the part of the map you are looking at
+  const box = seenBox(), inBox = (x) => !box || box.contains([x.lat, x.lon]);
+  const count = (k) => (k === 'events' ? allEvents().filter((e) => !e.off && e.lat != null && inRange(e, rangeOf('week')) && inBox(e)).length
+    : placesOf(k).filter((p) => inBox(p) && (!hideShut || k === 'saved' || notShut(p))).length);
+  const tile = (k, sub) => { const [, label, color] = filterMeta(k), n = count(k), on = filter === k && !query;
+    return `<button class="ftile${on ? ' on' : ''}${n ? '' : ' none'}" data-act="filter" data-k="${k}" aria-pressed="${on}"><i style="--k:${color || 'var(--mute)'}"></i><b>${esc(label)}${sub ? `<span>${esc(sub)}</span>` : ''}</b><small>${n || 'none'}</small></button>`; };
+  const group = (title, keys) => (keys.length ? `<h4>${esc(title)}</h4><div class="ftiles">${keys.map((k) => tile(k)).join('')}</div>` : '');
+  openSheet(`<h3>Show on the map</h3>
+    <div class="ftiles${Object.keys(me.saved).length ? '' : ' solo'}">${tile('near', 'A bit of everything')}${Object.keys(me.saved).length ? tile('saved', 'Places you starred') : ''}</div>
+    ${group('Eat and drink', FOOD)}
+    ${group('Things to do', [...TODO, 'events'])}
+    ${group('By kind of place', GROUPS.filter(([id]) => places.some((p) => p.g.id === id)).map(([id]) => id))}
+    <label class="toggle" style="margin-top:10px"><span>Hide places that are closed now<br><span class="fine">Uses opening hours where the map has them.</span></span>
+      <input type="checkbox" id="hideshut" ${hideShut ? 'checked' : ''}></label>
+    <p class="fine">The numbers count what is on the part of the map you are looking at.</p>`);
 }
 // The row of cards and the pins are one thing seen twice: the card in front is the pin with the name on it.
 // Swipe the cards and the map follows; tap a pin and its card comes to the front; tap the card (or the lit pin) for the details.
@@ -1397,6 +1433,7 @@ function renderDeck() {
       else if (allP.length) bits.push('nearest first');
       if (evs.length) bits.push(`${plural(evs.length, 'event')} soon`);
     }
+    if (hideShut && !text && !evOnly && filter !== 'saved') bits.push('closed hidden');
     note = bits.join(' · ');
   }
   deckKeys = items.map((it) => it.k);
@@ -1828,7 +1865,12 @@ const ACTIONS = {
     stampNear(); moveMe(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16));
     if (packFor(p) !== pack || (!pack && loadedFor !== liveKey(p))) loadData(true);
   },
-  filter: (el) => { filter = el.dataset.k; resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck(); },
+  filter: (el) => {
+    const k = el.dataset.k;
+    filter = el.dataset.row && filter === k && !query ? 'near' : k;        // in the row, a second tap on the filter in use clears it
+    closeSheet(); resetSearch(); chosenAuto = true; renderChips(); drawMarkers(); renderDeck();
+  },
+  filters: () => filterSheet(),
   card: (el) => { const k = el.dataset.k; if (k !== chosen || wide()) { choose(k, wide()); deckTo(true); } if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); },
   'card-save': (el) => {
     const id = el.dataset.id;
@@ -1926,6 +1968,7 @@ document.addEventListener('input', (ev) => {
   else if (t.id === 'mwhere') { $('#mpid').value = ''; $('#msugg').innerHTML = suggest(t.value).map((p) => `<button type="button" data-act="pick-place" data-id="${esc(p.id)}">${esc(p.name)} <small>${esc(KIND[p.kind])}${distLabel(p) ? ' · ' + esc(distLabel(p)) : ''}</small></button>`).join(''); }
 });
 document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'hideshut') { hideShut = ev.target.checked; renderChips(); drawMarkers(); renderDeck(); filterSheet(); $('#hideshut').focus(); return; }
   if (ev.target.id === 'useborders') { me.borders = ev.target.checked; save(); borderBox = null; loadBorders(); return; }
   if (ev.target.id === 'useverse') { me.verse = ev.target.checked; save(); paper = null; localStorage.removeItem(K_PAPER); return; }
   if (ev.target.id !== 'uselocation') return;
