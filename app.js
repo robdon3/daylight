@@ -49,7 +49,7 @@ const LIVE_RULES = [
   ['tourism', 'museum', 'museum'], ['tourism', 'gallery', 'gallery'], ['amenity', 'theatre', 'theatre'], ['amenity', 'cinema', 'cinema'],
   ['amenity', 'arts_centre|music_venue|events_venue', 'arts'], ['tourism', 'artwork', 'artwork', 1], ['tourism', 'viewpoint', 'viewpoint'],
   ['tourism', 'attraction', 'sight', 1], ['historic', 'memorial|monument', 'memorial', 1], ['amenity', 'cafe', 'cafe'],
-  ['amenity', 'restaurant', 'restaurant'], ['amenity', 'bar|pub|biergarten', 'bar'], ['shop', 'bakery', 'bakery'], ['amenity', 'marketplace', 'market'],
+  ['amenity', 'restaurant', 'restaurant'], ['amenity', 'bar|pub|biergarten', 'bar'], ['shop', 'bakery', 'bakery'], ['amenity', 'ice_cream', 'icecream'], ['amenity', 'marketplace', 'market'],
   ['amenity', 'townhall', 'townhall'], ['amenity', 'courthouse', 'court'], ['office', 'government', 'govoffice', 1], ['amenity', 'police', 'police'],
   ['amenity', 'fire_station', 'fire'], ['amenity', 'post_office', 'post'], ['amenity', 'school', 'school', 1], ['amenity', 'college|university', 'college', 1],
   ['shop', 'supermarket|greengrocer', 'grocery'], ['amenity', 'pharmacy', 'pharmacy'], ['amenity', 'hospital', 'hospital'], ['amenity', 'clinic', 'clinic'],
@@ -288,12 +288,12 @@ function overpass(q, timeout) {   // ask one map server; if it is slow or down, 
 }
 async function liveRows(o) {       // no pack here: read what's within about two miles from OpenStreetMap
   const c = readJSON(K_LIVE);
-  if (c && km(c.lat, c.lon, o.lat, o.lon) < 1.5 && Date.now() - c.at < 14 * 864e5) return c.rows;
+  if (c && c.v === 2 && km(c.lat, c.lon, o.lat, o.lon) < 1.5 && Date.now() - c.at < 14 * 864e5) return c.rows;
   let rows = [];
   for (const reach of [3500, 12000]) {             // towns fill up within two miles; the countryside needs a wider circle
   const a = `(around:${reach},${o.lat.toFixed(3)},${o.lon.toFixed(3)})`;
   const sel = ['["leisure"~"^(park|nature_reserve|garden|playground|dog_park|sports_centre|stadium|fitness_centre|swimming_pool|pitch|track|ice_rink|golf_course)$"]',
-    '["amenity"~"^(library|community_centre|social_centre|place_of_worship|social_facility|theatre|cinema|arts_centre|music_venue|events_venue|cafe|restaurant|bar|pub|biergarten|marketplace|townhall|courthouse|police|fire_station|post_office|school|college|university|pharmacy|hospital|clinic|bank|toilets|drinking_water|bicycle_rental|bus_station|fast_food|car_rental|fuel|charging_station)$"]',
+    '["amenity"~"^(library|community_centre|social_centre|place_of_worship|social_facility|theatre|cinema|arts_centre|music_venue|events_venue|cafe|restaurant|bar|pub|biergarten|marketplace|townhall|courthouse|police|fire_station|post_office|school|college|university|pharmacy|hospital|clinic|bank|toilets|drinking_water|bicycle_rental|bus_station|fast_food|ice_cream|car_rental|fuel|charging_station)$"]',
     '["club"]', '["office"~"^(association|ngo|government|charity|foundation)$"]', '["tourism"~"^(museum|gallery|artwork|attraction|viewpoint|hotel|motel|guest_house|hostel)$"]',
     '["historic"~"^(memorial|monument)$"]["name"]', '["shop"~"^(bakery|supermarket|greengrocer|laundry|dry_cleaning|hardware|doityourself|bicycle|books)$"]',
     '["railway"="station"]'];
@@ -315,11 +315,13 @@ async function liveRows(o) {       // no pack here: read what's within about two
     if (/^https?:/.test(t.website || '')) x.w = t.website.slice(0, 120);
     if (t.phone) x.p = t.phone.slice(0, 24);
     if (t.opening_hours) x.h = t.opening_hours.slice(0, 80);      // kept short: this list is stored on the phone
+    const what = [t.cuisine, t.sport, t.denomination || t.religion].filter(Boolean).join(', ').replace(/;/g, ', ').replace(/_/g, ' ').slice(0, 44);      // what it serves or is for
+    if (what) x.x = what;
     rows.push([kind, name, +lat.toFixed(5), +lon.toFixed(5), x]);
   }
   if (rows.length >= 60) break;
   }
-  writeJSON(K_LIVE, { lat: o.lat, lon: o.lon, at: Date.now(), rows });
+  writeJSON(K_LIVE, { v: 2, lat: o.lat, lon: o.lon, at: Date.now(), rows });
   return rows;
 }
 const liveKey = (o) => `live:${o.lat.toFixed(2)},${o.lon.toFixed(2)}`;
@@ -809,7 +811,15 @@ const IDEAS = [
   ['breakfast', 'Breakfast', '#e4572e', ['cafe', 'bakery', 'restaurant', 'fastfood'], null, (p) => mealFit(p, 'breakfast')],
   ['lunch', 'Lunch', '#e4572e', ['restaurant', 'fastfood', 'cafe'], null, (p) => mealFit(p, 'lunch')],
   ['dinner', 'Dinner', '#e4572e', ['restaurant', 'fastfood', 'bar'], null, (p) => mealFit(p, 'dinner')],
+  ['coffee', 'Coffee', '#8a5a2b', ['cafe', 'bakery', 'fastfood', 'restaurant'], null, (p) => (p.kind === 'cafe' ? !onlyOther(p, COFFEE) : COFFEE.test(`${p.name} ${p.extra || ''}`.replace(/\bcaf[eé]\b/gi, ' ')))],      // a restaurant called "Cafe" is not a coffee shop
+  ['drinks', 'Drinks', '#8a52d9', ['bar', 'restaurant'], null, (p) => p.kind === 'bar' || DRINKS.test(`${p.name} ${p.extra || ''}`.replace(NOT_A_BAR, ' '))],
+  ['dessert', 'Dessert', '#d6457a', ['icecream', 'bakery', 'cafe', 'fastfood'], null, (p) => p.kind === 'icecream' || p.kind === 'bakery' || SWEET.test(`${p.name} ${p.extra || ''}`)],
 ];
+const COFFEE = /coffee|espresso|roaster|\bcaf[eé]\b|starbucks|dunkin|peet'?s/i;
+const DRINKS = /\b(bar|pub|tavern|taproom|brewery|brewing|brewpub|gastropub|saloon|lounge|cocktails?|wine|beer garden|biergarten|cantina|distillery)\b/i;
+const NOT_A_BAR = /bar[- ]?b[- ]?q(ue)?|(burger|salad|sushi|juice|noodle|taco|poke|snack|coffee|espresso|candy|dessert|bagel|sandwich|pizza|ramen|smoothie|tea|milk|oxygen|nail) bar/gi;
+const SWEET = /ice cream|gelato|frozen yogurt|froyo|dessert|donut|doughnut|cookie|cupcake|cake|pastry|chocolate|candy|bubble tea|boba|crepe|creamery|\bpie\b|sweets?\b/i;
+const onlyOther = (p, re) => { const what = (p.extra || '').split(',').map((x) => x.trim()).filter(Boolean); return what.length > 0 && !re.test(`${p.name} ${p.extra}`) && what.every((x) => SNACK.test(x)); };   // a cafe that is really a juice or bubble tea counter
 const ideaOf = (k) => IDEAS.find((i) => i[0] === k);
 
 // meals: the right kind of place and, where its hours are known, open for at least part of the meal
@@ -834,11 +844,18 @@ function mealRank(p, meal) {                       // within a meal: places made
   const st = mealOver(meal) ? null : openState(p);
   return made + (st && !st.open ? 1 : 0);
 }
-function ideaOrder() {                             // lead with the next meal, then what suits the hour and the weather
+function placeRank(p) {                            // how the current filter orders places before distance: meals have their own rule; coffee, drinks and dessert put open places first
+  if (MEALS[filter]) return mealRank(p, filter);
+  const idea = ideaOf(filter), st = idea && idea[5] ? openState(p) : null;
+  return st && !st.open ? 1 : 0;
+}
+function ideaOrder() {                             // lead with the food and drink that suit the hour, then the hour and the weather
   const t = now(), h = t.getHours(), m = h * 60 + t.getMinutes(), first = wx && wx.rough ? 'rainy' : h >= 15 ? 'tonight' : 'outside';
-  const meals = m < 630 ? ['breakfast', 'lunch', 'dinner'] : m < 870 ? ['lunch', 'dinner', 'breakfast'] : m < 1290 ? ['dinner', 'breakfast', 'lunch'] : ['breakfast', 'lunch', 'dinner'];
-  const rank = (k) => (meals.includes(k) ? meals.indexOf(k) : k === first ? 3 : 4);
-  return IDEAS.slice().sort((a, b) => rank(a[0]) - rank(b[0]));
+  const food = m < 630 ? ['breakfast', 'coffee', 'lunch', 'dinner', 'dessert', 'drinks'] : m < 870 ? ['lunch', 'coffee', 'dinner', 'dessert', 'drinks', 'breakfast']
+    : m < 1020 ? ['coffee', 'dinner', 'dessert', 'drinks', 'breakfast', 'lunch'] : m < 1290 ? ['dinner', 'drinks', 'dessert', 'coffee', 'breakfast', 'lunch']
+    : ['drinks', 'dessert', 'dinner', 'breakfast', 'coffee', 'lunch'];
+  const rank = (k) => { const i = food.indexOf(k); return i >= 0 ? (i < 3 ? i : i + 1) : k === first ? 3 : 10; };      // three to eat or drink, the idea for the hour, then the rest
+  return IDEAS.slice().sort((x, y) => rank(x[0]) - rank(y[0]));
 }
 
 // one-tap links to the things you already use; Daylight only stores the label and the address you type
@@ -910,7 +927,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 20;
+const APP_V = 21;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1351,7 +1368,7 @@ function renderDeck() {
   const allP = evOnly ? [] : shownPlaces(), seenP = allP.filter(inView);
   const allE = shownEvents(), seenE = allE.filter(inView);
   const evs = evOnly ? (seenE.length ? seenE : allE).slice(0, 16) : !text && (filter === 'near' || ideaOf(filter)) ? seenE.slice(0, 3) : [];
-  const items = [...evs.map((e) => ({ k: 'e:' + e.id, e })), ...(seenP.length ? seenP : allP).slice().sort((x, y) => (MEALS[filter] && !text ? mealRank(x, filter) - mealRank(y, filter) : 0) || d2(x) - d2(y)).slice(0, 16).map((p) => ({ k: 'p:' + p.id, p }))];
+  const items = [...evs.map((e) => ({ k: 'e:' + e.id, e })), ...(seenP.length ? seenP : allP).slice().sort((x, y) => (text ? 0 : placeRank(x) - placeRank(y)) || d2(x) - d2(y)).slice(0, 16).map((p) => ({ k: 'p:' + p.id, p }))];
 
   let mine = thingOf(chosen);
   if (chosenAuto || !mine || (map && !map.getBounds().contains([mine.lat, mine.lon]))) { chosen = items.length ? items[0].k : null; chosenAuto = true; mine = null; }

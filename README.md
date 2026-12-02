@@ -8,7 +8,7 @@ A companion for where you live: the places, the people and what's happening, on 
 
 - **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. County borders are
   drawn on it, and a button moves the app to whichever county you browse into. One tap
-  filters it to an idea: breakfast, lunch, dinner, tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
+  filters it to an idea: breakfast, lunch, dinner, coffee, drinks, dessert, tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city
   or ZIP to go there. Save places, keep notes, share a place by link.
 - **Paper.** A daily front page for the county, laid out like a newspaper: the National Weather Service forecast and
   alerts, local, regional and statewide news from the newsrooms a phone can read, today's agenda, a numbers box (weather, air, sun and moon, river
