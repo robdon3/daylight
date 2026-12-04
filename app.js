@@ -1156,7 +1156,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 37;
+const APP_V = 38;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1818,6 +1818,14 @@ function bringIntoView(x) {
   quiet = Date.now() + 1500;
   map.panTo(map.containerPointToLatLng(pt.add([0, (bottom - top) / 2])), { animate: !calm.matches });
 }
+let wentTo = null;
+function goToOnly() {                // the search has come down to one place: go to it, once
+  const hits = query.trim() ? shownPlaces() : [], p = hits.length === 1 ? hits[0] : null;
+  if (!p) { wentTo = null; return; }
+  chosen = 'p:' + p.id; chosenAuto = false;
+  if (!map || wentTo === p.id) return;                 // already taken there; where you pan next is up to you
+  wentTo = p.id; seat(p.lat, p.lon, Math.max(map.getZoom(), 17));
+}
 function pinTapped(k) {
   chosen = k; chosenAuto = false; renderDeck(); bringIntoView(thingOf(k));
   if (wide()) { if (k[0] === 'e') eventSheet(k.slice(2)); else placeSheet(k.slice(2)); }   // there is room beside the map, so show the details at once
@@ -2387,7 +2395,7 @@ let typing;
 document.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.id === 'pq') searchLocs(t.value, showLocHits);
-  else if (t.id === 'search') { clearTimeout(typing); typing = setTimeout(() => { query = t.value; chosenAuto = true; renderChips(); drawMarkers(); renderDeck(); }, 180); }
+  else if (t.id === 'search') { clearTimeout(typing); typing = setTimeout(() => { query = t.value; chosenAuto = true; renderChips(); goToOnly(); drawMarkers(); renderDeck(); }, 180); }
   else if (t.id === 'eq') { clearTimeout(typing); typing = setTimeout(() => { eq = t.value; eshow = 80; render(); const n = $('#eq'); if (n) { n.focus(); try { n.setSelectionRange(eq.length, eq.length); } catch { /* some browsers refuse on search fields */ } } }, 250); }
   else if (t.id === 'pnote') { const id = t.dataset.id; if (t.value.trim()) me.notes[id] = t.value; else delete me.notes[id]; save(); }
   else if (t.id === 'mwhere') { $('#mpid').value = ''; $('#msugg').innerHTML = suggest(t.value).map((p) => `<button type="button" data-act="pick-place" data-id="${esc(p.id)}">${esc(p.name)} <small>${esc(KIND[p.kind])}${distLabel(p) ? ' · ' + esc(distLabel(p)) : ''}</small></button>`).join(''); }
