@@ -1156,7 +1156,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 38;
+const APP_V = 39;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1819,12 +1819,17 @@ function bringIntoView(x) {
   map.panTo(map.containerPointToLatLng(pt.add([0, (bottom - top) / 2])), { animate: !calm.matches });
 }
 let wentTo = null;
-function goToOnly() {                // the search has come down to one place: go to it, once
-  const hits = query.trim() ? shownPlaces() : [], p = hits.length === 1 ? hits[0] : null;
+function goToOnly() {                // the search has come down to one place, or to several and you are near one: go to it, once
+  const hits = query.trim() ? shownPlaces() : [];
+  let p = hits.length === 1 ? hits[0] : null;
+  if (!p && pos && hits.length > 1 && fold(query).length >= 3) {      // "starbucks": the nearest one to where you stand
+    p = hits.reduce((x, y) => (metersBetween(pos, y) < metersBetween(pos, x) ? y : x));
+    if (metersBetween(pos, p) > 40000) p = null;       // you are looking at somewhere far from where you are
+  }
   if (!p) { wentTo = null; return; }
   chosen = 'p:' + p.id; chosenAuto = false;
   if (!map || wentTo === p.id) return;                 // already taken there; where you pan next is up to you
-  wentTo = p.id; seat(p.lat, p.lon, Math.max(map.getZoom(), 17));
+  wentTo = p.id; seat(p.lat, p.lon, Math.max(map.getZoom(), hits.length === 1 ? 17 : 16));
 }
 function pinTapped(k) {
   chosen = k; chosenAuto = false; renderDeck(); bringIntoView(thingOf(k));
