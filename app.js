@@ -570,9 +570,9 @@ function placeRow(p) {
 }
 let range = 'today', ecat = 'all', eq = '', eshow = 80;
 function viewEvents() {
-  const q = eq.trim().toLowerCase(), t = now();
-  const list = allEvents().filter((e) => inRange(e, rangeOf(range)) && (ecat === 'all' || catOf(e) === ecat || (ecat === 'mine' && planFor(e.id)))
-    && (!q || `${e.t} ${e.v || ''} ${e.g || ''} ${e.who || ''}`.toLowerCase().includes(q)));
+  const q = eq.trim(), t = now();
+  const list = searchIn(allEvents().filter((e) => inRange(e, rangeOf(range)) && (ecat === 'all' || catOf(e) === ecat || (ecat === 'mine' && planFor(e.id)))),
+    q, (e) => `${e.t} ${e.v || ''} ${e.g || ''} ${e.who || ''}`);
   const pills = [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['weekend', 'Weekend'], ['week', '7 days'], ['all', 'All']]
     .map(([k, l]) => `<button class="pill${range === k ? ' on' : ''}" data-act="range" data-k="${k}" aria-pressed="${range === k}">${l}</button>`).join('');
   const cats = [['all', 'Everything'], ['library', 'Library'], ['schools', 'Schools'], ['community', 'Community'], ['mine', 'My plans']]
@@ -1156,7 +1156,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 36;
+const APP_V = 37;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1563,9 +1563,61 @@ function placesOf(k) {             // the places one filter covers
   return places.filter((p) => p.g.id === k);
 }
 const notShut = (p) => { const st = openState(p); return !(st && !st.open); };       // open, or the map does not say
+// ------------------------------------------------------------------ search that forgives
+// "lifetime" finds Life Time, "la fitness" finds LAFitness, "starbuks" finds Starbucks. Case, accents, punctuation and
+// spacing never matter; a near miss in spelling is used only when nothing matches as typed.
+const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['\u2019`.]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const FILLER = new Set(['and', 'the', 'of', 'in', 'at', 'near']);
+function askWords(q) { const w = fold(q).split(' ').filter(Boolean), k = w.filter((x) => !FILLER.has(x)); return k.length ? k : w; }
+function editDist(a, b) {            // letters added, dropped, changed or swapped
+  let prev2 = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur[j] = v;
+    }
+    prev2 = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+function wordHit(w, words, loose) {
+  for (let i = 0; i < words.length; i++) {
+    if (w.length < 3 ? words[i].startsWith(w) : words[i].includes(w)) return true;
+    let run = words[i];                                // the word typed as one, written as two or three
+    for (let k = i + 1; k < words.length && run.length < w.length; k++) run += words[k];
+    if (run.length > words[i].length && run.startsWith(w)) return true;
+  }
+  if (w.length > 3 && w.endsWith('s') && wordHit(w.slice(0, -1), words, false)) return true;      // "gyms" is asking for a gym
+  if (!loose || w.length < 4) return false;
+  const max = w.length < 8 ? 1 : 2;
+  for (let i = 0; i < words.length; i++) {
+    for (const t of [words[i], i + 1 < words.length ? words[i] + words[i + 1] : '']) {
+      if (t[0] !== w[0] || t.length < w.length - max) continue;
+      if (t.length <= w.length + max && editDist(w, t) <= max) return true;
+      if (t.length > w.length && editDist(w, t.slice(0, w.length)) <= max) return true;      // still typing it
+    }
+  }
+  return false;
+}
+function searchIn(list, q, textOf) {               // everything that matches as typed; failing that, everything that nearly does
+  const ask = askWords(q);
+  if (!ask.length) return list;
+  const rows = list.map((x) => [x, fold(textOf(x)).split(' ')]);
+  for (const loose of [false, true]) {
+    const hit = rows.filter(([, words]) => ask.every((w) => wordHit(w, words, loose)));
+    if (hit.length) return hit.map(([x]) => x);
+  }
+  return [];
+}
+let foundFor = null, foundIn = null, found = [];
 function shownPlaces() {
-  const q = query.trim().toLowerCase();
-  if (q) { const words = q.split(/\s+/); return places.filter((p) => { const hay = `${p.name} ${KIND[p.kind]} ${p.g.title} ${p.extra}`.toLowerCase(); return words.every((w) => hay.includes(w)); }); }
+  const q = query.trim();
+  if (q) {
+    if (foundFor !== q || foundIn !== places) { found = searchIn(places, q, (p) => `${p.name} ${KIND[p.kind]} ${p.g.title} ${p.extra}`); foundFor = q; foundIn = places; }   // asked again on every pan of the map
+    return found;
+  }
   const list = placesOf(filter);
   return hideShut && filter !== 'saved' ? list.filter(notShut) : list;
 }
@@ -2041,10 +2093,10 @@ function venueSheet(evs) {
   openSheet(`<h3>${esc(evs[0].v || 'Here')}</h3><ul class="rows">${evs.slice(0, 40).map(eventRow).join('')}</ul>`);
 }
 function suggest(text) {           // place names that match what you're typing
-  const q = text.trim().toLowerCase();
+  const q = text.trim();
   if (q.length < 2) return [];
   const o = pos || origin();
-  return places.filter((p) => p.name.toLowerCase().includes(q)).sort((a, b) => metersBetween(o, a) - metersBetween(o, b)).slice(0, 5);
+  return searchIn(places, q, (p) => p.name).sort((a, b) => metersBetween(o, a) - metersBetween(o, b)).slice(0, 5);
 }
 function meetupSheet(opt = {}) {
   const old = opt.edit ? planFor(opt.edit) : null;
