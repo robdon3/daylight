@@ -316,10 +316,25 @@ final class WebViewController: UIViewController {
         return await withCheckedContinuation { calendarDone = $0 }
     }
 
+    /// https://stocks.apple.com/symbol/BA as the Stocks app's own link, stocks://?symbol=BA. Apple's page at that address
+    /// sends an iPhone to the same link and then on to Yahoo Finance; opened in a browser sheet, Yahoo is what shows.
+    private static func stocks(_ url: URL) -> URL? {
+        let parts = url.pathComponents
+        guard url.host == "stocks.apple.com", parts.count == 3, parts[1] == "symbol",
+              parts[2].range(of: "^[A-Z][A-Z.]{0,6}$", options: .regularExpression) != nil else { return nil }
+        return URL(string: "stocks://?symbol=\(parts[2])")
+    }
+
     /// A link that leaves the app. Another app that claims it (Maps, a ride or food app) gets it; anything else opens in a browser sheet over Daylight.
     private func openOutside(_ url: URL) {
         switch url.scheme?.lowercased() {
         case "https", "http":
+            if let stocks = Self.stocks(url) {      // a listed company goes to the Stocks app, not to the web page that stands in for it
+                UIApplication.shared.open(stocks) { [weak self] taken in
+                    if !taken { self?.deliver(["say": "Apple’s Stocks app is not on this iPhone."]) }
+                }
+                return
+            }
             UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { [weak self] taken in
                 guard !taken, let self else { return }
                 let safari = SFSafariViewController(url: url)

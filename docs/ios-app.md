@@ -103,7 +103,8 @@ What the app adds over the website:
 - **What is on screen**: while a place or an event is open the app tells the system which one, so Siri can be asked
   about "this".
 - **Listed companies**: the Guide lists the companies on the stock exchanges whose headquarters are in the county.
-  A tap opens the company in Apple's Stocks app (or the Stocks website if the app has been removed).
+  A tap opens the company in Apple's Stocks app, by that app's own link (`stocks://?symbol=`). If the app has been
+  removed, Daylight says so. It does not open Apple's web address for a stock, which forwards to Yahoo Finance.
 - **Places in the news**: a place whose full name appears in a story in the paper gets that story on its sheet, and
   the paper lists such places. Only names of two or more words that belong to one place in the county are matched,
   so chains and one-word names are left out. This is in the website too.
@@ -202,8 +203,9 @@ Not checked:
 - The widgets on the Lock Screen and the large "Today" widget on the Home Screen: the simulator's Lock Screen editor
   did not open. They build, and the large one appears in the widget gallery.
 - The widgets after sunset (their dark colors) and at the moment of sunset.
-- Opening a company in Apple's Stocks app: the simulators have no Stocks app. The link is Apple's own
-  `stocks.apple.com/symbol/` address.
+- Opening a company in Apple's Stocks app: the simulators have no Stocks app, so what was seen there is the
+  message that Stocks is not on the phone. The link is the one Apple's own page at `stocks.apple.com/symbol/`
+  sends an iPhone to.
 - Asking Siri about "this place" with a place open. The app reports the open place to the system; what Siri does
   with it was not tried.
 - The shared folder on a real iPhone, which needs the app group registered with the signing team.

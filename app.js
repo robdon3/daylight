@@ -1577,7 +1577,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 44;
+const APP_V = 45;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -3122,6 +3122,7 @@ if (NATIVE) {
       else if (tab !== 'map' && !o.stay) $('#view').scrollTo({ top: 0, behavior: glide() });
     }
     if (typeof o.open === 'string' && /^[pe]:/.test(o.open) && me.town) openFound(o.open, 16);      // tapped in iPhone search, or asked for through Siri
+    if (typeof o.say === 'string') toast(o.say.slice(0, 120));                                      // the app could not do what was asked, and says why
     if (typeof o.link === 'string' && /^https:\/\//.test(o.link)) NATIVE.open(o.link);              // a story from the paper, asked for through Siri or Shortcuts
   });
 }
