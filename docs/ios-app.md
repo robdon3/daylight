@@ -185,12 +185,16 @@ Checked for the Feed tab (December 6, 2026):
 
 | Device | What was checked |
 |---|---|
-| iPhone 18 Pro Max, iOS 27.2 | Six items in the glass tab bar with their labels whole; `daylight://tab/feed`; a round of cards; answering a question by tap, right and wrong; opening a place from a card, the sheet closing back to the same spot with the card marked found and the tally moved; a second round with a listed company in it |
+| iPhone 18 Pro Max, iOS 27.2 | Six items in the glass tab bar with their labels whole; `daylight://tab/feed`; a round of cards; answering questions, right and wrong; opening a place from a card, the sheet closing back to the same spot with the card marked found and the tally moved; a second round with a listed company in it |
 | iPhone 16 Pro, iOS 18.5 | Six items in the classic tab bar; the Feed tab opened by tap; the first round |
 | iPhone Duo, iOS 27.2 | Closed: six items in the tab bar, the tally and cards clear of the side column. Open: the side rail with Feed in it, tally on the left, cards on the right |
 | The website, in a browser | At phone and desktop widths, by day and after dark: questions, places found, "Fewer like this" (that kind then limited to one a round), "Next round", new stories joining from the paper, the sheet of rules and "Forget what it has picked up"; the other five tabs as before |
 
 The "Open Daylight" shortcut has Feed among its sections. That was built, not run.
+
+Not checked for the Feed: the app with location on (the simulator gave the page no position; "near you" and the
+distances on the cards were seen in a browser with a position set by hand), its haptics, VoiceOver on the cards,
+a second day (days in a row, and what it has picked up fading, were read in the code), and a physical iPhone.
 
 Not checked:
 
