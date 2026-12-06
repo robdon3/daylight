@@ -39,6 +39,33 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Daylight uses your location to find your county and show the places, events and weather around you.</string>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>tab.map</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Explore the Map</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>map</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>tab.paper</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Today’s Paper</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>newspaper</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>tab.events</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>What’s Happening</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar</string>
+		</dict>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

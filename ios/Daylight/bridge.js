@@ -53,8 +53,15 @@
   const inbox = [];
   let reader = null;
   window.DaylightNative = {
-    version: 1,
+    version: 2,
     ready: () => { tellTheme(); ask('ready').catch(() => {}); },                                   // the first screen is drawn: lift the launch color
+    chrome: (state) => { ask('chrome', state).catch(() => {}); },                     // { tabs, covered, tab, badge }: the system tab bar over the page
+    map: (what, more) => ask('map', { ...(more || {}), what }),                        // Apple's map behind the page: web/map.js is the only caller
+    mapHooks: null,                                                                    // set by web/map.js: the app calls moved(), tapped() and control() on it
+    place: (p) => ask('place', p),                                                     // { name, lat, lon, from }: resolves { minutes, by, look, card } from Apple Maps
+    placeShow: (what) => { ask('placeshow', { what }).catch(() => {}); },              // 'look' (Look Around) or 'card' (Apple's page for the place), for the place last asked about
+    sky: (s) => { ask('sky', s).catch(() => {}); },                                    // { band, up, toRise, toSet, grey, lat, lon, name }: the sky the app draws behind the header
+    spotlight: (s) => { ask('spotlight', s).catch(() => {}); },                        // { items, keep }: saved places and plans, for iPhone search
     statusBar: (style) => { ask('status', { style }).catch(() => {}); },             // 'light' or 'dark' clock and battery
     share: (title, text, url) => ask('share', { title, text, url }),                   // the iPhone share sheet
     saveFile: (name, text, type) => ask('file', { name, text, type }),                 // the share sheet with a file: Save to Files, AirDrop, Mail

@@ -1,0 +1,40 @@
+/* Only the iPhone app loads this, after style.css (ios/scripts/copy-web.sh adds the link). The website never sees it.
+   It makes room for the parts of the screen the app draws itself: the system tab bar, Apple's map and the sky. */
+
+/* --tabbar: how much of the bottom the system tab bar covers, above the home indicator. The app sets it, and sets it to 0 where there is no bar. */
+:root { --home: env(safe-area-inset-bottom, 0px); --safe-b: calc(env(safe-area-inset-bottom, 0px) + var(--tabbar, 0px)); }
+
+/* The narrow layout: everything the wide rules in style.css do not match. */
+@media (max-width: 539.98px), (max-width: 699.98px) and (orientation: portrait) {
+  #tabs { display: none; }                                             /* the system tab bar stands in for the row of tabs */
+  #view { padding-bottom: calc(28px + var(--safe-b)); }                /* the page runs under the bar, and its last lines can be scrolled clear of it */
+  #sheet { padding-bottom: calc(18px + var(--home)); }                 /* a sheet covers the bar, so it only has the home indicator to clear */
+}
+
+/* Apple's map is behind the page, so the page is see-through where the map goes: nothing behind #map paints. */
+html, body, #app, #mapwrap, #map.apple-map { background: transparent; }
+#locate, #here { visibility: hidden; }      /* the app draws these two as the system's glass buttons, in the same places */
+@media (max-width: 539.98px), (max-width: 699.98px) and (orientation: portrait) {
+  #deckwrap { bottom: var(--safe-b); }      /* the cards sit above the tab bar; the map runs under it */
+  #locate { bottom: calc(182px + var(--safe-b)); }
+}
+
+/* The sky behind the header is drawn by the app (Metal), so the header keeps only the scrim that makes white text readable over a bright sky. */
+:root.metal-sky #sky { background: transparent; }
+:root.metal-sky:not([data-phase="night"]) #sky { background: linear-gradient(rgba(10,16,48,.5) calc(var(--safe-t) + 20px), rgba(10,16,48,0) calc(var(--safe-t) + 78px)); }
+:root.metal-sky:not([data-phase="night"]) #sky.compact { background: rgba(10,16,48,.5); }
+
+/* A sheet in the shape iOS gives its own: inset from the edges of the screen, with corners that follow the screen's. */
+@media (max-width: 539.98px), (max-width: 699.98px) and (orientation: portrait) {
+  #sheet { left: 8px; right: 8px; bottom: calc(8px + var(--lift)); max-width: 504px; max-height: calc(88% - 8px); border-radius: 38px;
+    padding-bottom: calc(18px + max(var(--home) - 8px, 0px)); }
+
+  /* Under the tab bar the page fades into its own color, so the bar's labels stay readable over text (what the system does for its own scroll views). */
+  #app::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--safe-b) + 30px); pointer-events: none; z-index: 4;
+    background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 86%, transparent) 60%); }
+  #app.onboarding::after, #app:has(#mapwrap:not([hidden]))::after { display: none; }
+}
+
+/* What Apple Maps adds to a place's sheet. */
+.applebox .btns { grid-template-columns: 1fr; }
+.applebox .sh-meta { margin-bottom: 10px; }

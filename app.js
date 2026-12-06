@@ -559,6 +559,12 @@ function renderSky() {
     <div class="sky-sub">${esc(wx ? `${wx.temp}°F, ${wx.text}` : 'weather unavailable')}  ·  ${esc(where)}</div>`;
   el.classList.toggle('compact', !full);
   statusText();
+  if (NATIVE && NATIVE.sky) {        // the iPhone app draws the sky itself, behind this header: it is told how tall the header is and where the sun is in its day
+    const s = { band: Math.round(el.getBoundingClientRect().bottom), up, grey: root.dataset.wx === 'grey', toRise: rise ? Math.round((t - rise) / 60000) : null, toSet: rise ? Math.round((t - set) / 60000) : null,
+      lat: +o.lat.toFixed(3), lon: +o.lon.toFixed(3), name: pack ? pack.name : me.town.name };
+    const key = JSON.stringify(s);
+    if (key !== renderSky.sent) { renderSky.sent = key; NATIVE.sky(s); }
+  }
 }
 
 // ------------------------------------------------------------------ views
@@ -703,6 +709,7 @@ function draw() {
   $('#app').classList.toggle('onboarding', ob);
   renderSky();
   markTabs();
+  nativeIndex();
   const onMap = !ob && tab === 'map';
   $('#mapwrap').hidden = !onMap;
   $('#view').hidden = onMap;
@@ -1183,7 +1190,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 40;
+const APP_V = 41;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1281,6 +1288,34 @@ function markTabs() {
     pt.classList.toggle('dot', dot); pt.classList.toggle('alert', warn);
     if (dot) pt.setAttribute('aria-label', warn ? 'Paper, weather warning' : 'Paper, new stories'); else pt.removeAttribute('aria-label');
   }
+  nativeChrome();
+}
+// The iPhone app has the system's tab bar over the page in place of the row of tabs. It is told which section is showing,
+// whether this layout has a bar at all (the wide layout keeps its rail) and when a sheet is in front of it.
+function nativeChrome() {
+  if (!NATIVE || !NATIVE.chrome) return;
+  const warn = !!(paper && paper.key === paperKey() && paper.nws && paper.nws.alerts.length);
+  const s = { tabs: !!me.town && !wide(), covered: !$('#sheet').hidden, tab, badge: tab === 'paper' ? '' : warn ? 'alert' : paperUnread() ? 'dot' : '' };
+  const key = JSON.stringify(s);
+  if (key !== nativeChrome.last) { nativeChrome.last = key; NATIVE.chrome(s); }
+}
+// The iPhone app puts your saved places and your plans in iPhone search. The list is kept on the phone.
+function nativeIndex() {
+  if (!NATIVE || !NATIVE.spotlight) return;
+  clearTimeout(nativeIndex.timer);
+  nativeIndex.timer = setTimeout(() => {
+    const items = [];
+    for (const p of places) if (me.saved[p.id]) items.push({ id: 'p:' + p.id, title: p.name, text: ['Saved place', KIND[p.kind], p.addr].filter(Boolean).join(' · '), lat: p.lat, lon: p.lon });
+    for (const pl of me.plans) { const e = withTimes(pl); if (e.E >= now()) items.push({ id: 'e:' + pl.id, title: pl.t, text: ['Your plan', whenText(e), pl.v].filter(Boolean).join(' · ') }); }
+    const keep = [...Object.keys(me.saved).map((id) => 'p:' + id), ...me.plans.filter((pl) => withTimes(pl).E >= now()).map((pl) => 'e:' + pl.id)];      // saved places of counties that are not loaded stay findable
+    const key = JSON.stringify([items, keep]);
+    if (key !== nativeIndex.last) { nativeIndex.last = key; NATIVE.spotlight({ items, keep }); }
+  }, 1500);
+}
+function openFound(k, tries) {       // a saved place or a plan tapped in iPhone search: open it once its county has loaded
+  const id = k.slice(2), there = k[0] === 'e' ? findEvent(id) : byId.get(id);
+  if (there) { if (k[0] === 'e') eventSheet(id); else placeSheet(id); }
+  else if (tries > 0) setTimeout(() => openFound(k, tries - 1), 500);
 }
 function openPaper() { newSince = me.paperRead || 0; me.paperRead = Date.now(); save(); }
 
@@ -1818,7 +1853,8 @@ function markChosen() {              // the chosen card's pin, ringed and named
   const ev = chosen[0] === 'e', name = ev ? x.t : x.name;
   const low = map.latLngToContainerPoint([x.lat, x.lon]).y < cover()[0] + (ev ? 70 : 50) - (wide() ? 0 : 28);   // no room above the pin: hang the name below it
   selMarker = L.marker([x.lat, x.lon], { icon: L.divIcon({ className: '', iconSize: [0, 0],
-    html: `<div class="pin-sel${ev ? ' ev' : ''}${low ? ' low' : ''}" style="--c:${ev ? '#ffc94a' : x.g.color}"><span>${esc(name.length > 30 ? name.slice(0, 28) + '…' : name)}</span><i></i></div>` }), zIndexOffset: 900, keyboard: false })
+    html: `<div class="pin-sel${ev ? ' ev' : ''}${low ? ' low' : ''}" style="--c:${ev ? '#ffc94a' : x.g.color}"><span>${esc(name.length > 30 ? name.slice(0, 28) + '…' : name)}</span><i></i></div>` }), zIndexOffset: 900, keyboard: false,
+    nat: { kind: 'chosen', name: name.length > 30 ? name.slice(0, 28) + '…' : name, color: ev ? '#ffc94a' : x.g.color, event: ev, low } })      // nat: what the marker is, for the iPhone app, which draws it on Apple's map
     .on('click', () => (ev ? eventSheet(x.id) : placeSheet(x.id))).addTo(map);
 }
 function choose(k, follow) {         // a card came to the front: light its pin, and bring it into view if it is off screen
@@ -1831,7 +1867,7 @@ function choose(k, follow) {         // a card came to the front: light its pin,
 }
 function cover() {                   // how much of the map the search bar and the cards hide, top and bottom
   const s = map.getSize();
-  return wide() ? [10, 10] : s.y < 420 ? [0, 0] : [126, 176];
+  return wide() ? [10, 10] : s.y < 420 ? [0, 0] : [126, 176 + (parseFloat(getComputedStyle($('#deckwrap')).bottom) || 0)];      // in the iPhone app the cards sit above the tab bar
 }
 function seenBox(side = 24) {        // the part of the map you can actually see
   if (!map) return null;
@@ -1866,6 +1902,7 @@ function relayout() {                // the screen turned or the window changed 
   if (!$('#sheet').hidden) { const modal = !(wide() && tab === 'map'); $('#sheet').setAttribute('aria-modal', String(modal)); $('#app').inert = modal; }      // an open sheet is a panel beside the wide map and a modal everywhere else
   fitScreen();
   scrollTo(0, 0);                    // iPhones can leave the page nudged sideways after a turn
+  nativeChrome();
   if (tab !== 'map' || !map) { if (me.town && tab === 'guide') renderSky(); return; }
   map.invalidateSize(); drawMarkers(); renderDeck();
 }
@@ -1984,9 +2021,10 @@ function onTurn(e) {                 // the phone turned: swing the wedge on you
   if (!coneEl || !coneEl.isConnected) coneEl = document.querySelector('.pin-me .cone');
   if (coneEl) { coneEl.hidden = false; coneEl.style.transform = `rotate(${h}deg)`; }
 }
-const hasCompass = () => typeof DeviceOrientationEvent !== 'undefined' && 'ontouchstart' in window;
+const hasCompass = () => (map && map.compass) || (typeof DeviceOrientationEvent !== 'undefined' && 'ontouchstart' in window);
 function startCompass() {            // must be called straight from a tap: iPhones only ask permission then
   const on = (name) => { compassOn = true; addEventListener(name, onTurn, true); toast('Compass on. The wedge shows which way you face.'); };
+  if (map && map.compass) { compassOn = true; map.compass(true); toast('Compass on. The wedge shows which way you face.'); return; }      // the iPhone app: the wedge is on Apple's blue dot
   if (typeof DeviceOrientationEvent.requestPermission === 'function') {
     DeviceOrientationEvent.requestPermission().then((s) => { if (s === 'granted') on('deviceorientation'); else { compassNo = true; toast('Compass not allowed.'); } }).catch(() => { compassNo = true; toast('The compass could not be read.'); });
   } else on('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation');
@@ -2004,7 +2042,7 @@ function setZoomButtons() {
 }
 function moveMe() {
   if (!map || !pos) return;
-  if (!meMarker) meMarker = L.marker([pos.lat, pos.lon], { icon: L.divIcon({ className: 'pin-me', iconSize: [18, 18], html: '<div class="cone" hidden></div>' }), interactive: false, zIndexOffset: 1000 }).addTo(map);
+  if (!meMarker) meMarker = L.marker([pos.lat, pos.lon], { icon: L.divIcon({ className: 'pin-me', iconSize: [18, 18], html: '<div class="cone" hidden></div>' }), interactive: false, zIndexOffset: 1000, nat: { kind: 'me' } }).addTo(map);
   else meMarker.setLatLng([pos.lat, pos.lon]);
 }
 function drawMarkers() {
@@ -2017,19 +2055,20 @@ function drawMarkers() {
   for (const p of list) {
     const been = me.been[p.id], star = me.saved[p.id];
     L.circleMarker([p.lat, p.lon], { renderer: canvas, radius: star ? r + 2 : r, color: been && !star ? '#ffc94a' : '#fff', weight: star ? 3 : been ? 2.5 : r < 6 ? 1 : 1.5,
-      fillColor: p.g.color, fillOpacity: 0.92 }).on('click', () => pinTapped('p:' + p.id)).addTo(layer);
+      fillColor: p.g.color, fillOpacity: 0.92, nat: { name: p.name } }).on('click', () => pinTapped('p:' + p.id)).addTo(layer);
   }
   const spots = new Map();
   for (const e of shownEvents()) { const k = `${e.lat.toFixed(4)},${e.lon.toFixed(4)}`; if (!spots.has(k)) spots.set(k, []); spots.get(k).push(e); }
   for (const evs of spots.values()) {
     const mine = evs.some((e) => e.mine);
     L.marker([evs[0].lat, evs[0].lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev${mine ? ' mine' : ''}"><span>${evs.length > 1 ? evs.length : mine ? '★' : '•'}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 500,
-      title: evs.length > 1 ? `${evs.length} events${evs[0].v ? ' at ' + evs[0].v : ''}` : evs[0].t })
+      title: evs.length > 1 ? `${evs.length} events${evs[0].v ? ' at ' + evs[0].v : ''}` : evs[0].t,
+      nat: { kind: 'event', text: evs.length > 1 ? String(evs.length) : '', mine, name: evs.length > 1 ? `${evs.length} events${evs[0].v ? ' at ' + evs[0].v : ''}` : evs[0].t } })
       .on('click', () => (evs.length === 1 ? pinTapped('e:' + evs[0].id) : venueSheet(evs))).addTo(layer);
   }
   for (const pl of me.plans) {                     // the later stops of your own plans, numbered
     if (!pl.mine || !pl.stops || pl.stops.length < 2 || withTimes(pl).E < now()) continue;
-    pl.stops.forEach((st, i) => { if (i && st.lat != null) L.marker([st.lat, st.lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev mine"><span>${i + 1}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 480 })
+    pl.stops.forEach((st, i) => { if (i && st.lat != null) L.marker([st.lat, st.lon], { icon: L.divIcon({ className: '', html: `<div class="pin-ev mine"><span>${i + 1}</span></div>`, iconSize: [30, 30], iconAnchor: [4, 28] }), zIndexOffset: 480, nat: { kind: 'event', text: String(i + 1), mine: true, name: `Stop ${i + 1}: ${st.n || pl.t}` } })
       .on('click', () => eventSheet(pl.id)).addTo(layer); });
   }
   markChosen();
@@ -2064,11 +2103,13 @@ function openSheet(html) {
   if (title) { title.id = 'sheet-title'; title.tabIndex = -1; sh.setAttribute('aria-labelledby', 'sheet-title'); } else sh.removeAttribute('aria-labelledby');
   sh.setAttribute('aria-modal', String(modal)); $('#app').inert = modal;
   if (!(inside && refocus(sh, inside)) && title) title.focus({ preventScroll: true });
+  nativeChrome();
 }
 function closeSheet() {
   const was = !$('#sheet').hidden;
   $('#sheet').hidden = true; $('#backdrop').hidden = true; $('#app').inert = false;
   if (was) { refocus(document.body, sheetFrom); sheetFrom = null; }      // back to what opened it
+  nativeChrome();
 }
 function toast(msg) {
   announce(msg);
@@ -2098,11 +2139,26 @@ function placeSheet(id) {
       ${web}${call}
     </div>
     ${p.kind === 'bikeshare' && paperCfg && paperCfg.bikeshare ? `<div class="livebox" id="livebox" data-id="${esc(id)}">Checking the dock…</div>` : ''}
+    ${NATIVE && NATIVE.place ? `<div class="applebox" id="applebox" data-id="${esc(id)}" hidden></div>` : ''}
     ${here.length ? `<h4>Happening here</h4><ul class="rows">${here.map(eventRow).join('')}</ul>` : ''}
     <h4>My note</h4>
     <textarea class="field" id="pnote" data-id="${esc(id)}" maxlength="2000" aria-label="My note about this place" placeholder="Who you met, what to remember, when to come back.">${esc(me.notes[id] || '')}</textarea>
     <p class="fine" style="margin-top:12px">Place details come from OpenStreetMap and can be out of date.</p>`);
   if ($('#livebox')) showBikes(p);
+  if ($('#applebox')) showApple(p);
+}
+// The iPhone app asks Apple Maps about a place when its sheet opens: how long it takes to get there from where you are,
+// whether there is a street-level view of it, and whether Apple has its own page for it. Nothing is asked until then.
+function showApple(p) {
+  NATIVE.place({ name: p.name, lat: p.lat, lon: p.lon, from: pos && !me.away ? [pos.lat, pos.lon] : null }).then((a) => {
+    const el = $('#applebox');
+    if (!el || el.dataset.id !== p.id || !a) return;
+    const trip = a.minutes ? `<div class="sh-meta"><span><b>${esc(plural(a.minutes, 'minute'))}</b> ${a.by === 'walk' ? 'on foot' : 'by car'} from where you are</span></div>` : '';
+    const btns = `${a.look ? '<button class="ghost" data-act="apple-show" data-what="look">Look Around</button>' : ''}${a.card ? `<button class="ghost" data-act="apple-show" data-what="card">Apple Maps: ${esc(a.card.length > 26 ? a.card.slice(0, 24) + '…' : a.card)}</button>` : ''}`;
+    if (!trip && !btns) return;
+    el.innerHTML = `<h4>From Apple Maps</h4>${trip}${btns ? `<div class="btns">${btns}</div>` : ''}`;
+    el.hidden = false;
+  }).catch(() => {});
 }
 function eventSheet(id) {
   const e = findEvent(id);
@@ -2209,7 +2265,8 @@ function settingsSheet() {
     <ul class="fine">
       <li><b>Weather and earthquakes</b> (Open-Meteo, National Weather Service, USGS): your position rounded to about half a mile, or the place you picked.</li>
       <li><b>Which county you are in</b> (National Weather Service) and <b>nearby places</b> outside Arlington (OpenStreetMap's Overpass servers, run by volunteer groups): your position rounded to about a block.</li>
-      <li><b>The map</b> (OpenStreetMap) and <b>county borders</b> (U.S. Census Bureau; you can turn borders off above): the part of the map you are looking at.</li>
+      <li><b>The map</b> (${NATIVE && NATIVE.map ? 'Apple Maps' : 'OpenStreetMap'}) and <b>county borders</b> (U.S. Census Bureau; you can turn borders off above): the part of the map you are looking at.</li>${NATIVE && NATIVE.place ? `
+      <li><b>Travel time, Look Around and Apple's page for a place</b> (Apple Maps), when you open a place: that place's name and position, and for the travel time your own position.</li>` : ''}
       <li><b>Place names</b> (OpenStreetMap Nominatim), when you use your location or update the map to a new area: that spot rounded to about half a mile.</li>
       <li><b>Finding a place</b> (Open-Meteo): the county, city or ZIP you typed.</li>
       <li><b>The paper and the guide</b> (the newsrooms named in the paper, Wikidata, USGS, NOAA, FEMA): the county's name or code. The verse comes from bible-api.com.</li>
@@ -2217,7 +2274,7 @@ function settingsSheet() {
       <li><b>County listings and calendars</b> (the Daylight website, hosted by GitHub): the code of the county you open.` : `<b>The map software</b> itself loads from unpkg.com.`}</li>
     </ul>
     <h4>Sources</h4>
-    <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}. Weather: Open-Meteo and the National Weather Service.
+    <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}.${NATIVE && NATIVE.map ? ' The map, travel times and Look Around: Apple Maps.' : ''} Weather: Open-Meteo and the National Weather Service.
       County borders and the list of counties: U.S. Census Bureau. Rivers and earthquakes: USGS. Tides: NOAA. Disaster declarations: FEMA. County facts and local listings: Wikidata.
       Events: the calendars named on the Happening tab. News: the outlets named under each item. Verse: World English Bible, from bible-api.com.</p>`);
   showStorage();
@@ -2251,7 +2308,7 @@ async function shareText(title, text, url) {
 }
 function resetSearch() { query = ''; $('#search').value = ''; }
 const ACTIONS = {
-  tab: (el) => { if (NATIVE && el.dataset.tab !== tab) NATIVE.haptic('tick'); if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); announce(TAB_NAME[tab]); if (me.town) startWatch(); },
+  tab: (el) => { if (NATIVE && el.dataset.tab !== tab && !el.quiet) NATIVE.haptic('tick'); if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); announce(TAB_NAME[tab]); if (me.town) startWatch(); },
   settings: () => settingsSheet(),
   where: () => placePicker(),
   'go-here': () => goHere(),
@@ -2357,6 +2414,7 @@ const ACTIONS = {
     if (!best) return toast('None on the map here.');
     filter = best.g.id; resetSearch(); focus = best; chosen = 'p:' + best.id; chosenAuto = false; tab = 'map'; render(); placeSheet(best.id);
   },
+  'apple-show': (el) => { if (NATIVE && NATIVE.placeShow) NATIVE.placeShow(el.dataset.what); },
   'show-on-map': (el) => { const p = byId.get(el.dataset.id); if (!p) return; if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); } focus = p; chosen = 'p:' + p.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
   'show-event': (el) => { const e = findEvent(el.dataset.id); if (!e) return; filter = 'events'; resetSearch(); focus = e; chosen = 'e:' + e.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
   'save-place': (el) => { const id = el.dataset.id; if (me.saved[id]) delete me.saved[id]; else me.saved[id] = 1; save(); placeSheet(id); if (tab === 'map') { renderChips(); drawMarkers(); renderDeck(); } else render(); },
@@ -2566,5 +2624,14 @@ if (tab === 'paper') openPaper();
 wake().then(readInvite).then(readLink);
 if (NATIVE) {
   requestAnimationFrame(() => requestAnimationFrame(() => NATIVE.ready()));      // the first screen is painted: the app lifts its launch color
-  NATIVE.listen((o) => { if (o && o.event && findEvent(o.event)) eventSheet(o.event); });      // a reminder was tapped
+  NATIVE.listen((o) => {
+    if (!o) return;
+    if (o.event && findEvent(o.event)) eventSheet(o.event);      // a reminder was tapped
+    if (o.tab && TAB_NAME[o.tab] && me.town) {                   // the system tab bar: a tap on the section you are in goes back to its top
+      if (o.stay) closeSheet();                                  // from the Home Screen menu or Siri: nothing left open in front of it
+      if (o.tab !== tab) ACTIONS.tab({ dataset: { tab: o.tab }, quiet: true });
+      else if (tab !== 'map' && !o.stay) $('#view').scrollTo({ top: 0, behavior: glide() });
+    }
+    if (typeof o.open === 'string' && /^[pe]:/.test(o.open) && me.town) openFound(o.open, 16);      // tapped in iPhone search
+  });
 }

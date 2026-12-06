@@ -26,4 +26,15 @@ localize() {      # localize <page> <path back to web/>
   if ! grep -q "$2vendor/leaflet/leaflet.js" "$DST/$1"; then echo "error: $1 does not load the bundled map library" >&2; exit 1; fi
 }
 localize index.html ""
+
+# What only the app has: its own style sheet, after the website's.
+cp "${SRCROOT}/web/native.css" "$DST/"
+sed -i '' -E 's#(<link rel="stylesheet" href="style\.css[^>]*>)#\1\
+<link rel="stylesheet" href="native.css">#' "$DST/index.html"
+if ! grep -q 'href="native.css"' "$DST/index.html"; then echo "error: index.html does not load native.css" >&2; exit 1; fi
+# Apple's map in place of the web map: map.js runs after the map library and before app.js, and answers app.js's map calls.
+cp "${SRCROOT}/web/map.js" "$DST/"
+sed -i '' -E 's#(<script src="app\.js[^>]*></script>)#<script src="map.js" defer></script>\
+\1#' "$DST/index.html"
+if ! grep -q 'src="map.js"' "$DST/index.html"; then echo "error: index.html does not load map.js" >&2; exit 1; fi
 localize game/index.html "../"

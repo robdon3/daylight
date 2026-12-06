@@ -1,8 +1,8 @@
 # The iPhone app
 
 `ios/` holds an Xcode project that builds Daylight as an iPhone app. It is the same app as the website: one copy of
-`app.js`, `style.css` and the pages, put inside the app at build time, with a small Swift shell around it that gives
-the page what a browser cannot.
+`app.js`, `style.css` and the pages, put inside the app at build time, with a Swift shell around it that gives the
+page what a browser cannot: Apple's map, the iPhone's tab bar, and a place in iPhone search, Siri and the Home Screen.
 
 Status on December 6, 2026: it builds, runs on the simulators and archives. It has not been run on a physical iPhone
 and nothing has been uploaded to Apple. The one decision left is at the end of this page.
@@ -31,16 +31,23 @@ from Xcode. There is no TestFlight and no App Store without the paid program.
 | File | What it does |
 |---|---|
 | `Daylight/App.swift` | Starts the app, makes the one window, receives `daylight://` links |
-| `Daylight/WebViewController.swift` | The full-screen web view and the page's requests to the phone (share, calendar, reminders, haptics, links out) |
+| `Daylight/WebViewController.swift` | The full-screen web view, the tab bar, and the page's requests to the phone (share, calendar, reminders, haptics, links out) |
+| `Daylight/MapLayer.swift` | Apple's map (MapKit) behind the page, showing through where the page has its map: pins, county borders, the blue dot, two glass buttons |
+| `web/map.js` | Loaded only in the app, between the map library and `app.js`. Answers `app.js`'s map calls (`L.map`, `L.marker` and the rest) and hands the drawing to `MapLayer` |
+| `web/native.css` | Loaded only in the app, after `style.css`: room for the tab bar, inset sheets, a see-through page over the map and the sky |
+| `Daylight/Places.swift` | For an open place: travel time, Look Around, and Apple's own page for it |
+| `Daylight/Sky.swift`, `Daylight/Sky.shader` | The sky behind the header, drawn with Metal |
+| `Daylight/System.swift` | iPhone search (Core Spotlight), Siri and Shortcuts (App Intents), and a small file of things kept for them |
+| `Daylight/Sun.swift` | Sunrise and sunset, the same arithmetic as `sunTimes()` in `app.js` |
 | `Daylight/Files.swift` | Serves the bundled web app at `daylight-app://local/`, fetches county data from the website with a saved and a bundled fallback, and makes the page's requests to other sites |
 | `Daylight/Location.swift` | Location, under one iPhone permission prompt in Daylight's name |
 | `Daylight/Reminders.swift` | Reminders for plans, as notifications scheduled on the phone |
 | `Daylight/bridge.js` | Runs before the page's scripts and defines `window.DaylightNative`. `app.js` uses it when it is there and behaves as before on the website |
-| `scripts/copy-web.sh` | Build step: copies the web app into `Daylight.app/web/` and points the pages at the bundled map library |
+| `scripts/copy-web.sh` | Build step: copies the web app into `Daylight.app/web/`, points the pages at the bundled map library and adds `native.css` and `map.js` to `index.html` |
 | `scripts/make-icon.swift` | Draws the app icon |
-| `vendor/leaflet/` | The map library, the same files the website loads from unpkg.com |
+| `vendor/leaflet/` | The map library, the same files the website loads from unpkg.com. In the app it does the arithmetic (points, bounds, the projection); Apple draws the map |
 | `Config/Daylight.xcconfig` | Bundle ID, version and build number |
-| `Info.plist`, `Daylight/PrivacyInfo.xcprivacy` | Location purpose text, the `daylight://` link scheme, launch color; the privacy manifest (no tracking, nothing collected, no required-reason APIs) |
+| `Info.plist`, `Daylight/PrivacyInfo.xcprivacy` | Location purpose text, the `daylight://` link scheme, launch color, the three Home Screen quick actions; the privacy manifest (no tracking, nothing collected, no required-reason APIs) |
 
 What the app adds over the website:
 
@@ -51,6 +58,29 @@ What the app adds over the website:
 - "Add to Calendar" opens the iPhone's own event sheet.
 - Reminders for plans as notifications, which open the event when tapped.
 - Places open in Apple Maps. Links to other sites open in Safari.
+- **The tab bar** is the iPhone's own (`UITabBar`). On iOS 26 and later the system draws it as a Liquid Glass capsule
+  that floats over the page; on iOS 18 it is the classic bar. The page's own tab strip is hidden on narrow screens and
+  the page tells the bar which tab is current and when to step aside (a sheet is open, the welcome screen, the wide
+  layout, which keeps the page's side rail). The Paper tab carries a dot for new stories and a red mark for a
+  weather warning.
+- **Explore is Apple Maps** (`MKMapView`). The page still decides what is on the map and where it looks; Apple draws
+  it and handles the panning and pinching. Places are dots in their category's color, events are Apple's markers, your
+  position is Apple's blue dot. The map follows the page's day and night. The search field, filters and cards stay
+  the page's own and sit over the map; a touch anywhere else goes to the map.
+- **A place's sheet has a "From Apple Maps" section**: minutes on foot or by car from where you are
+  (`MKDirections`), Look Around where Apple has it, and Apple's own page for the place (hours, phone, photos) when
+  Apple has a place within 150 m whose name shares a word with it. The button carries Apple's name for the place, so
+  a wrong match can be seen before it is opened.
+- **Liquid Glass only on the controls**, as Apple's guidance asks: the tab bar and the two map buttons (locate, and
+  "Update map"). Content stays plain. Sheets are inset from the screen's edge with corners that follow the screen's.
+- **The sky behind the header is drawn with Metal**: one full-screen shader that blends the website's night, dawn,
+  dusk, clear and overcast colors by the minutes to sunrise and sunset. It draws only when something changes, not
+  every frame.
+- **iPhone search** finds your saved places and coming plans (Core Spotlight; the index stays on the phone) and opens
+  them in Daylight.
+- **Siri and Shortcuts**: "How much Daylight is left" answers from the phone with no network; "Open Paper in
+  Daylight" opens a section. Both appear in the Shortcuts app without setup.
+- **Home Screen quick actions** (touch and hold the icon): Explore the Map, Today's Paper, What's Happening.
 - Weather, news and place lookups are made by the app, so they do not depend on each site allowing a web page to read it.
 - Alerts, the keyboard and the share sheet follow the page: light by day, dark after sunset.
 - `daylight://` links open the app.
@@ -66,16 +96,26 @@ people's phones, the data files have to stay readable by them: add fields, do no
 - iOS 18.0 or later. 18.5 is the oldest system installed here to test on; the app was also tested on iOS 27.2.
 - Swift 6.
 - No third-party code other than Leaflet. No analytics, no accounts, no in-app purchases.
+- Apple frameworks used: UIKit, WebKit, MapKit, Metal, Core Location, EventKit UI, UserNotifications, Core Spotlight,
+  App Intents. MapKit needs no key or paid account in a native app.
+- The Metal shader is kept as text (`Sky.shader`) and compiled when the app starts, because building `.metal` files
+  needs Xcode's separate Metal Toolchain download, which is not installed on this Mac. If the shader fails to
+  compile, or the phone has no Metal, the page draws its own sky as on the website.
 - `ITSAppUsesNonExemptEncryption` is `false`: the app only uses the system's HTTPS.
 
 ## Testing
 
-Debug builds on a simulator have two hooks that are compiled out of Release builds (checked: the archived binary
-contains neither):
+Debug builds on a simulator have hooks that are compiled out of Release builds (checked: the archived binary
+contains none of them):
 
 - The app watches its temporary folder for `eval.js`, runs it in the page and writes the result to `eval.out`.
 - Launching with the environment variable `DAYLIGHT_OFFLINE=1` makes every request the app makes fail, to test the
-  saved and bundled fallbacks. Map tiles are loaded by the web view itself and are not affected.
+  saved and bundled fallbacks. Apple's map loads its own tiles and is not affected.
+- `DaylightNative.map('check', {lat, lon})` returns where Apple's map puts that spot, its size, and how many pins,
+  borders and buttons it has, to compare with the page's own arithmetic.
+- The messages `debug-light` (what Siri would be told at a given time) and `debug-search` (what Daylight has in
+  iPhone search).
+- A shader that fails to compile writes the reason to `sky.err` in the temporary folder.
 
 `?now=2026-12-06T12:10` fakes the clock, as on the website.
 
@@ -86,7 +126,15 @@ Checked on simulators:
 | iPhone 18 Pro Max, iOS 27.2 | Launch, all five tabs, calendar sheet, reminder banner and tap, share sheet, backup export, links out, Apple Maps hand-off, `daylight://` link, saved state across a reinstall, landscape, search keyboard and its Search key, alerts, the game page and its link back, a missing page, launch with no network, first-run welcome, the location prompt, "Don't Allow", choosing a county by ZIP |
 | iPhone 16 Pro, iOS 18.5 | Launch, location prompt, Guide, map with tiles and the location dot, a weather request, calendar sheet |
 | iPhone Duo, iOS 27.2 | Closed, half-open and open, changing between them while the app runs. Guide, Explore and Paper by day and at night, share sheet on the open screen |
-| Release archive for a real iPhone, unsigned | Builds. 1.9 MB |
+| Release archive for a real iPhone, unsigned | Builds. 2.2 MB |
+
+Checked for the Apple Maps, tab bar, Metal and system work (December 6, 2026):
+
+| Device | What was checked |
+|---|---|
+| iPhone 18 Pro Max, iOS 27.2 | Glass tab bar and switching tabs; Apple map with 457 pins, borders, panning, a pin tap, the page's search, filters and cards over it; a point on the page and on Apple's map agree to under a tenth of a point; night map; the locate button, blue dot and "Near me"; travel time from the simulated position; Look Around; Apple's place page; inset sheet; landscape (side rail, no tab bar, map in its half); the sky at midday, before sunset, after sunset and at night; quick actions from a running app and from a cold start; the Siri answer at four times of day against the page's own times; the saved place in the search index and the page opening it; launch with no network; first-run welcome with no tab bar |
+| iPhone Duo, iOS 27.2 | Closed and open, and changing between them while Explore is showing: tab bar when closed, side rail when open, map and page still agreeing, the chosen place's name kept on the map and clear of the status strip |
+| iPhone 16 Pro, iOS 18.5 | Classic tab bar down to the screen's edge, Apple map with pins, the plain locate button, an inset sheet |
 
 Not checked:
 
@@ -94,6 +142,12 @@ Not checked:
   phones have only been exercised in the simulator, or not at all (haptics).
 - Declining notifications when setting a reminder.
 - VoiceOver and Dynamic Type in the app.
+- The compass wedge on the blue dot (which way you face). The simulator has no compass.
+- Saying the Siri phrases aloud, and running the shortcuts from the Shortcuts app. The answer's text was checked
+  through the debug message, and the phrases were built into the app without errors.
+- A Daylight result in the iPhone's search screen. The saved place is in the index (checked by query) and the page
+  opens it when told to, but the simulator's search screen listed only web results for the name.
+- Look Around and Apple's place page on iOS 18.
 - iPad. The app is iPhone only.
 
 Known limits:
@@ -130,11 +184,12 @@ Things to settle before submitting:
   to Apple. The cautious alternative is to declare Coarse Location, used for App Functionality, not linked to the
   person, not used for tracking.
 - **App Review guideline 4.2 (minimum functionality).** Apps that are a website in a wrapper get rejected. Daylight's
-  answer is the list above: it works with no network and uses location, calendar, notifications, the share sheet and
-  Maps natively. Say so in the review notes.
-- **OpenStreetMap tiles.** The map uses `tile.openstreetmap.org`, which is run by volunteers and does not allow heavy
-  use by apps. The app identifies itself as `Daylight/1.0` in its requests, as the policy asks. If the app gets a
-  real audience it should move to a tile provider with a free tier (or a paid plan).
+  answer is the list above: it works with no network, its map is Apple Maps, its tab bar is the system's, and it
+  uses location, calendar, notifications, the share sheet, iPhone search, Siri and quick actions natively. Say so in
+  the review notes.
+- **Map tiles.** The app's map is Apple Maps, so the app no longer loads tiles from `tile.openstreetmap.org` (the
+  website still does). The places on the map are still OpenStreetMap's, and the credit stays in Settings and on each
+  place's sheet. Apple's own credit ("Maps", "Legal") is on the map and must stay visible.
 - **National Weather Service.** NWS asks apps to put a contact address in their requests. The app sends
   `Daylight/1.0 (iPhone app)` with no contact, because no contact details are published for Daylight. Adding a
   website address there would be enough.
@@ -142,4 +197,6 @@ Things to settle before submitting:
   links cannot open the app: that needs a file at the root of `robdon3.github.io`, which this repository cannot
   serve. It would take a `robdon3.github.io` repository or a domain of your own.
 
-Possible later work: a Home Screen widget with the day's light and weather, a Share extension, iPad layout.
+Possible later work: a Home Screen widget with the day's light and weather (a second target in the project), a
+layered Liquid Glass icon made in Icon Composer, text that follows the iPhone's Dynamic Type setting, a Share
+extension, iPad layout.

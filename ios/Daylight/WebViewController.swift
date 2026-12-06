@@ -6,7 +6,10 @@ import WebKit
 
 /// The whole screen: the web app in a web view, plus the iPhone things the page asks for (bridge.js is the page's side of it).
 final class WebViewController: UIViewController {
-    private var webView: WKWebView!
+    private var webView: PageView!
+    private let map = MapLayer()
+    private let places = Places()
+    private var sky: SkyView?
     private var cover: UIView?
     private let start: URL
     private let location = Location()
@@ -14,6 +17,15 @@ final class WebViewController: UIViewController {
     private var undelivered: [[String: Any]] = []
     private var lightStatus = true
     private var calendarDone: CheckedContinuation<String, Never>?
+    private let tabBar = UITabBar()
+    /// From iOS 26 the bar is a glass capsule that places itself above the home indicator. Before that it is a strip that ends at the
+    /// safe area and fills the rest with its own background.
+    private var barFloats: Bool { if #available(iOS 26.0, *) { true } else { false } }
+    private var barWanted = false, barCovered = false, barInset: CGFloat = -1
+    /// The page's five sections, in the order the website's own tab row has them.
+    private static let tabs: [(id: String, title: String, symbol: String)] = [
+        ("guide", "Guide", "safari"), ("map", "Explore", "map"), ("paper", "Paper", "newspaper"), ("events", "Happening", "calendar"), ("mine", "Mine", "person.2"),
+    ]
 
     init(start: URL?) {
         self.start = start ?? App.home
@@ -29,6 +41,9 @@ final class WebViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = UIColor(named: "NightSky")
 
+        // The sky is drawn with Metal behind everything; the page's header is see-through over it. Without a GPU the page keeps its own gradients.
+        if let sky = SkyView(in: view.bounds) { view.addSubview(sky); self.sky = sky }
+
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(Files(), forURLScheme: App.scheme)
         config.applicationNameForUserAgent = "Daylight/\(App.version)"
@@ -36,9 +51,11 @@ final class WebViewController: UIViewController {
         config.dataDetectorTypes = []
         let script = (try? String(contentsOf: Bundle.main.url(forResource: "bridge", withExtension: "js")!, encoding: .utf8)) ?? ""
         config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if sky != nil { config.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('metal-sky')", injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
         config.userContentController.addScriptMessageHandler(Bridge(self), contentWorld: .page, name: "daylight")
 
-        webView = WKWebView(frame: view.bounds, configuration: config)
+        webView = PageView(frame: view.bounds, configuration: config)
+        webView.passes = { [weak self] point in self?.map.takes(point) ?? false }
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -52,6 +69,22 @@ final class WebViewController: UIViewController {
         webView.isInspectable = true
         #endif
         view.addSubview(webView)
+
+        // Apple's map goes behind the page and shows through where the page's map would be.
+        map.install(in: view, under: webView)
+        map.moved = { [weak self] middle, zoom, done in self?.run("window.DaylightNative && DaylightNative.mapHooks && DaylightNative.mapHooks.moved(\(middle.latitude), \(middle.longitude), \(zoom), \(done))") }
+        map.tapped = { [weak self] id in self?.run("window.DaylightNative && DaylightNative.mapHooks && DaylightNative.mapHooks.tapped(\(Self.quoted(id)))") }
+        map.pressed = { [weak self] id in self?.run("window.DaylightNative && DaylightNative.mapHooks && DaylightNative.mapHooks.control(\(Self.quoted(id)))") }
+
+        // The tab bar is the system's own, floating over the page (Liquid Glass on iOS 26 and later). The page hides its row of tabs and is told how much room to leave.
+        tabBar.items = Self.tabs.enumerated().map { UITabBarItem(title: $1.title, image: UIImage(systemName: $1.symbol), tag: $0) }
+        tabBar.selectedItem = tabBar.items?.first
+        tabBar.delegate = self
+        tabBar.translatesAutoresizingMaskIntoConstraints = false
+        tabBar.alpha = 0
+        tabBar.isUserInteractionEnabled = false
+        view.addSubview(tabBar)
+        NSLayoutConstraint.activate([tabBar.leadingAnchor.constraint(equalTo: view.leadingAnchor), tabBar.trailingAnchor.constraint(equalTo: view.trailingAnchor), tabBar.bottomAnchor.constraint(equalTo: barFloats ? view.bottomAnchor : view.safeAreaLayoutGuide.bottomAnchor)])
 
         // The page's own colors are a moment away. Until it says it has drawn, the launch color (the night sky, as on the icon) stays up.
         let cover = UIView(frame: view.bounds)
@@ -76,9 +109,47 @@ final class WebViewController: UIViewController {
 
     private func run(_ js: String) { webView.evaluateJavaScript(js) { _, _ in } }
 
+    /// A string as JavaScript would write it.
+    private static func quoted(_ text: String) -> String {
+        (try? JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        tellBarHeight()
+    }
+
+    /// How much of the bottom of the page the tab bar covers, above the home indicator. The page keeps its last lines and its map cards clear of it.
+    private func tellBarHeight() {
+        let inset = barWanted ? max(0, (view.bounds.maxY - tabBar.frame.minY - view.safeAreaInsets.bottom).rounded()) : 0
+        guard inset != barInset else { return }
+        barInset = inset
+        run("document.documentElement.style.setProperty('--tabbar', '\(Int(inset))px')")
+    }
+
+    /// The page says which section is showing, whether this layout has a tab bar at all (the wide layout has its own rail), and whether a sheet is over it.
+    private func chrome(_ ask: [String: Any]) {
+        barWanted = ask["tabs"] as? Bool ?? false
+        barCovered = ask["covered"] as? Bool ?? false
+        if let i = Self.tabs.firstIndex(where: { $0.id == ask["tab"] as? String }) { tabBar.selectedItem = tabBar.items?[i] }
+        if let paper = tabBar.items?[2] {      // new stories: a quiet dot. A weather warning: a red mark
+            let badge = ask["badge"] as? String ?? ""
+            paper.badgeValue = badge == "alert" ? "!" : badge == "dot" ? "" : nil
+            paper.badgeColor = badge == "alert" ? .systemRed : view.tintColor
+            paper.accessibilityLabel = badge == "alert" ? "Paper, weather warning" : badge == "dot" ? "Paper, new stories" : nil
+        }
+        let show = barWanted && !barCovered
+        tabBar.isUserInteractionEnabled = show
+        if (tabBar.alpha > 0.5) != show { UIView.animate(withDuration: 0.2) { self.tabBar.alpha = show ? 1 : 0 } }
+        barInset = -1
+        tellBarHeight()
+    }
+
     /// Opens a page of the app (from a daylight:// link).
     func open(_ page: URL) {
         loaded = false
+        chrome([:])
+        map.reset()
         webView.load(URLRequest(url: page))
     }
 
@@ -105,6 +176,19 @@ final class WebViewController: UIViewController {
         case "theme":      // light by day, dark after sunset: alerts, the share sheet and the keyboard follow the page, not the phone's setting
             view.window?.overrideUserInterfaceStyle = text("theme") == "light" ? .light : .dark
             view.backgroundColor = UIColor(named: "PageBackground")
+        case "chrome":
+            chrome(ask)
+        case "map":
+            return map.handle(ask)
+        case "sky":
+            sky?.show(ask)
+            if let lat = ask["lat"] as? Double, let lon = ask["lon"] as? Double { Kept.write("here", ["lat": lat, "lon": lon, "name": text("name")]) }      // for Siri's "Daylight left"
+        case "spotlight":
+            Spotlight.index(ask)
+        case "place":
+            return await places.about(ask)
+        case "placeshow":
+            places.show(text("what"), over: front)
         case "status":
             lightStatus = text("style") != "dark"
             setNeedsStatusBarAppearanceUpdate()
@@ -143,6 +227,10 @@ final class WebViewController: UIViewController {
         #if DEBUG && targetEnvironment(simulator)
         case "evalout":
             try? text("out").write(to: FileManager.default.temporaryDirectory.appendingPathComponent("eval.out"), atomically: true, encoding: .utf8)
+        case "debug-search":     // what iPhone search holds for Daylight
+            return ["found": await Spotlight.found(text("q"))]
+        case "debug-light":      // what Siri would be told, at a given time
+            return ["says": LightLeft.answer(at: (ask["at"] as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date()), "kept": Kept.read()]
         #endif
         default:
             throw BridgeError("Daylight for iPhone has no \(name)")
@@ -215,6 +303,14 @@ final class WebViewController: UIViewController {
     #endif
 }
 
+/// The page's web view. It is see-through where Apple's map shows, and lets touches there fall through to the map.
+final class PageView: WKWebView {
+    var passes: ((CGPoint) -> Bool)?
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        passes?(point) == true ? nil : super.hitTest(point, with: event)
+    }
+}
+
 /// Receives the page's requests. Only the app's own page, in the main frame, is listened to.
 private final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var host: WebViewController?
@@ -251,6 +347,8 @@ extension WebViewController: WKNavigationDelegate {
     /// iOS can end the page's process when memory is short. Start it again rather than leave a blank screen.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loaded = false
+        chrome([:])
+        map.reset()
         webView.load(URLRequest(url: App.home))
     }
 }
@@ -288,6 +386,13 @@ extension WebViewController: WKUIDelegate {
             alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak alert] _ in done.resume(returning: alert?.textFields?.first?.text ?? "") })
             front.present(alert, animated: true)
         }
+    }
+}
+
+extension WebViewController: UITabBarDelegate {
+    /// A tab was tapped. The page changes section; tapping the section you are in goes back to its top.
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        deliver(["tab": Self.tabs[item.tag].id])
     }
 }
 
