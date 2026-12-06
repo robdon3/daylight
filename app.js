@@ -736,7 +736,352 @@ function viewMine() {
     <ul class="rows"><li><a class="row" style="--c:var(--sun)" href="game/"><span class="main"><b>The daily five</b><small style="white-space:normal">The original Daylight game: five small missions a day.</small></span><span class="go">›</span></a></li></ul>
     <button class="ghost" data-act="settings">Settings and privacy</button>`;
 }
-const TAB_NAME = { guide: 'Guide', map: 'Explore', paper: 'Paper', events: 'Happening', mine: 'Mine' };
+// ------------------------------------------------------------------ the feed
+// The county comes to you, a round of cards at a time: places, events, stories from the paper, a county service and a few
+// questions about where things are. The order is worked out here, by plain rules, from the hour, the weather, how near things
+// are and what you have opened before. What it keeps (me.feed) stays on this device with everything else you save.
+const FEED_BASE = { outdoors: 3, culture: 3, food: 2.5, community: 2, active: 2, civic: 0.5, transit: 0.3 };      // how much a group belongs in a feed before anything else is known; the groups left out never appear
+const FEED_SKIP = new Set(['govoffice', 'court', 'police', 'fire', 'post', 'school', 'recycling', 'bus', 'bikeshare', 'carshare', 'bikefix', 'support', 'cowork', 'fastfood']);
+const FEED_ASK = new Set(['library', 'museum', 'gallery', 'theatre', 'cinema', 'arts', 'metro', 'rail', 'park', 'nature', 'garden', 'townhall', 'hospital', 'college', 'pool',
+  'sportscentre', 'market', 'community', 'viewpoint', 'memorial', 'historic', 'golf', 'icerink']);      // places a question can be about: the ones a county is known by
+const FEED_OPEN_AIR = new Set(['artwork', 'memorial', 'historic', 'sight', 'viewpoint', 'pitch', 'track', 'golf', 'outgym']);
+const FEED_LEVELS = [[0, 'Newcomer'], [10, 'Neighbor'], [40, 'Regular'], [120, 'Local'], [300, 'Old hand']];      // by places found
+const dayNo = (d = now()) => Math.round(startOfDay(d).getTime() / 864e5);
+const hash36 = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33) ^ s.charCodeAt(i); return (h >>> 0).toString(36); };      // a short stand-in for a long id, so the record stays small
+function seeded(text) {            // chance that can be repeated: the same text gives the same run of numbers
+  let a = 2166136261;
+  for (let i = 0; i < text.length; i++) a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function feedMe() {                // what the feed keeps: the places you found, what it showed lately, what you tend to open, your answers, and today's tallies
+  if (!me.feed) me.feed = { like: {}, seen: {}, found: {}, q: { asked: 0, right: 0, run: 0, best: 0 }, run: 0, last: 0, day: null };
+  const f = me.feed, d = dayNo();
+  if (!f.day || f.day.d !== d) {
+    const gap = f.last ? d - f.last : 0;
+    f.run = gap === 1 ? f.run + 1 : 1;
+    f.last = d;
+    f.day = { d, cards: 0, found: 0, asked: 0, right: 0, rounds: 0 };
+    for (const k of Object.keys(f.like)) { f.like[k] *= 0.93 ** Math.min(Math.max(gap, 1), 60); if (Math.abs(f.like[k]) < 0.2) delete f.like[k]; }      // what it picked up fades, so an old habit does not rule the feed for good
+    for (const k of Object.keys(f.seen)) if (d - f.seen[k] > 45) delete f.seen[k];
+    save();
+  }
+  return f;
+}
+function feedLike(k, by) { const f = feedMe(); f.like[k] = Math.max(-9, Math.min(12, (f.like[k] || 0) + by)); }
+function feedFound(p) {            // a place is found when you open it, from any tab
+  if (feedFound.last === p.id) return;      // the same sheet drawn again after Save or Been there
+  feedFound.last = p.id;
+  const f = feedMe(), k = hash36(p.id);
+  if (!f.found[k]) { f.found[k] = f.day.d; f.day.found++; feedLike(p.g.id, 1); } else feedLike(p.g.id, 0.3);
+  save();
+}
+function feedLevel(n) {
+  let i = 0;
+  while (i + 1 < FEED_LEVELS.length && n >= FEED_LEVELS[i + 1][0]) i++;
+  const next = FEED_LEVELS[i + 1];
+  return { name: FEED_LEVELS[i][1], next: next ? next[1] : '', left: next ? next[0] - n : 0 };
+}
+const feedSpan = (mins) => (mins < 60 ? plural(Math.max(1, mins), 'minute') : `${plural(Math.floor(mins / 60), 'hour')}${mins % 60 ? ' ' + plural(mins % 60, 'minute') : ''}`);
+
+let feed = null, feedIO = null, feedSaver = null;      // feed: this sitting { key, at, rounds: [[card, …], …], had: the cards dealt so far, dry: nothing left to deal }
+const feedFrom = () => (pos && !me.away ? pos : origin());
+function feedCtx() {               // what a round is worked out from, gathered once
+  const f = feedMe(), t = now(), o = feedFrom(), sun = sunTimes(o.lat, o.lon, t), dist = new Map();
+  let evs = null;
+  return { f, t, o, sun, d: f.day.d, m: t.getHours() * 60 + t.getMinutes(), had: feed.had, rnd: seeded(`${feed.key}|${feed.rounds.length}|${f.day.rounds}`),
+    dark: sun.rise ? t < sun.rise || t > sun.set : !!sun.dark, rough: !!(wx && wx.rough),
+    fair: !!(wx && !wx.rough && wx.code <= 3 && wx.temp >= 50 && wx.temp <= 88 && !(wx.wind > 20)),
+    far: (p) => { let v = dist.get(p); if (v == null) dist.set(p, v = metersBetween(o, p)); return v; },
+    ago: (k) => (f.seen[k] == null ? 999 : f.day.d - f.seen[k]),
+    event: (id) => { if (!evs) evs = new Map(allEvents().map((e) => [e.id, e])); return evs.get(id); } };
+}
+const feedHour = (k, m) => (k === 'cafe' || k === 'bakery' ? (m < 660 ? 1.5 : m < 1020 ? 0.5 : -1)      // coffee in the morning, dinner in the evening, a bar at night
+  : k === 'restaurant' ? (m >= 660 && m < 870 ? 1 : m >= 1020 && m < 1290 ? 1.5 : -0.5)
+  : k === 'bar' ? (m >= 1020 || m < 120 ? 1.5 : -2) : k === 'icecream' ? (m >= 720 && m < 1290 ? 0.5 : -1) : 0);
+const feedAir = (p) => p.g.id === 'outdoors' || FEED_OPEN_AIR.has(p.kind);
+function feedPlaces(ctx) {
+  const out = [], indoors = ideaOf('rainy')[3];
+  for (const p of places) {
+    const base = FEED_BASE[p.g.id], k = 'p:' + hash36(p.id);
+    if (base == null || FEED_SKIP.has(p.kind) || ctx.had.has(k)) continue;
+    const ago = ctx.ago(k), m = ctx.far(p);
+    if (ago < 3 || m > 12000) continue;                       // shown in the last three days, or too far to be "here"
+    const st = p.hours ? openState(p) : null;
+    let s = base + 3 * Math.exp(-m / 1500) + 3 * Math.tanh((ctx.f.like[p.g.id] || 0) / 4) + feedHour(p.kind, ctx.m) + ctx.rnd() * 2;
+    if (st) s += st.open ? (st.soon ? 0 : 1.5) : -2.5;
+    if (feedAir(p)) s += ctx.dark || ctx.rough ? -2.5 : ctx.fair ? 1 : 0;
+    if (ctx.rough && indoors.includes(p.kind)) s += 1;
+    s += (p.hours ? 0.4 : 0) + (p.web ? 0.2 : 0) + (p.extra ? 0.2 : 0) + (p.addr ? 0.2 : 0);      // a place the map says more about makes a better card
+    if (ago < 14) s -= 2;
+    if (ctx.f.found[hash36(p.id)]) s -= 0.5;
+    if (me.saved[p.id] && st && st.open) s += 1;
+    if (isChain(p)) s -= 2.5;      // a chain is the same everywhere: the places only this county has come first
+    out.push({ k, type: 'place', id: p.id, g: p.g.id, s });
+  }
+  return out;
+}
+function feedEvents(ctx) {
+  const end = addDays(startOfDay(ctx.t), 2), soon = new Date(ctx.t.getTime() + 10 * 60000), byTitle = new Map();
+  for (const e of allEvents()) {
+    const k = 'e:' + hash36(e.id);
+    if (e.off || e.E < soon || e.S >= end || ctx.had.has(k) || ctx.ago(k) < 1) continue;
+    const mins = (e.S - ctx.t) / 60000, today = e.S < addDays(startOfDay(ctx.t), 1);
+    let s = mins <= 0 ? 4 : mins <= 120 ? 5 : today ? 3.5 : ctx.m >= 1020 ? 3.2 : 2.5;      // about to start, on now, later today, tomorrow (which matters more by evening)
+    if (e.ad) s = Math.min(s, 2.5);
+    if (e.lat != null) s += 2 * Math.exp(-metersBetween(ctx.o, e) / 2000);
+    if (e.mine || planFor(e.id)) s += 3;
+    s += 1.5 * Math.tanh((ctx.f.like['e:' + catOf(e)] || 0) / 4) + ctx.rnd() * 1.5;
+    const had = byTitle.get(e.t);                             // a storytime at five branches is one card: the best of them
+    if (!had || had.s < s) byTitle.set(e.t, { k, type: 'event', id: e.id, cat: catOf(e), s });
+  }
+  return [...byTitle.values()];
+}
+function feedStories(ctx) {        // from the paper, newest first, each shown once
+  if (!paper || paper.key !== paperKey()) return [];
+  const named = new Map(storyPlaces().map((h) => [h.x.u, h.p.id])), out = [];
+  for (const x of paper.posts) {
+    const k = 's:' + hash36(x.u), h = (Date.now() - x.at) / 3600e3;
+    if (ctx.had.has(k) || ctx.f.seen[k] != null) continue;
+    out.push({ k, type: 'story', u: x.u, t: x.t, x: x.x || '', src: x.src || '', at: x.at, named: named.get(x.u) || '', s: Math.max(1.5, 4.5 - h / 8) + (h < 3 ? 1 : 0) + (named.has(x.u) ? 0.5 : 0) + ctx.rnd() });
+  }
+  return out;
+}
+function feedLinks(ctx) {          // one thing the county does for you, from the Guide
+  const out = [];
+  for (const sc of (guide || countyGuide()).sections || []) for (const i of sc.items || []) {
+    const k = 'g:' + hash36(i.u);
+    if (!/^https?:/.test(i.u) || !i.d || ctx.had.has(k) || ctx.ago(k) < 30) continue;
+    out.push({ k, type: 'link', u: i.u, t: i.t, x: i.d, sec: sc.t, s: 2 + ctx.rnd() * 2 });
+  }
+  return out;
+}
+function feedCos(ctx) {            // the iPhone app: a company with its headquarters here
+  const cos = NATIVE ? companiesHere() : [];
+  return cos.map(([t, n]) => ({ k: 'c:' + t, type: 'co', t, n, total: cos.length, s: 1.5 + ctx.rnd() * 2 })).filter((c) => !ctx.had.has(c.k) && ctx.ago(c.k) >= 30);
+}
+function feedSky(ctx) {            // a weather warning, the sun about to set or rise, the forecast for this part of the day
+  const out = [], day = dayKey(ctx.t), p = paper && paper.key === paperKey() ? paper : null;
+  const add = (kind, c) => { const k = `y:${kind}:${day}`; if (!ctx.had.has(k) && ctx.f.seen[k] == null) out.push({ k, type: 'sky', ...c }); };
+  if (p && p.nws) for (const a of p.nws.alerts) { const k = `y:w${hash36(a.event)}:${day}`; if (!ctx.had.has(k)) out.push({ k, type: 'alert', t: a.event, x: a.headline || '', s: 9 }); }
+  if (ctx.sun.rise) {
+    const toSet = (ctx.sun.set - ctx.t) / 60000, toRise = (ctx.sun.rise - ctx.t) / 60000;
+    if (toSet > 0 && toSet <= 90) add('set', { at: ctx.sun.set.getTime(), set: true, x: `The sun sets at ${clock(ctx.sun.set)}.`, s: 6 });
+    else if (toRise > 0 && toRise <= 60) add('rise', { at: ctx.sun.rise.getTime(), set: false, x: `The sun rises at ${clock(ctx.sun.rise)}.`, s: 6 });
+  }
+  if (p && p.nws && p.nws.periods[0]) add('f' + hash36(p.nws.periods[0].name), { t: p.nws.periods[0].name, x: p.nws.periods[0].text, src: 'National Weather Service', s: 3.2 });
+  return out;
+}
+function feedQuestions(ctx, n) {   // made from the map: which way a place is, which of two is nearer, whether one is open, when the sun sets
+  const pick = (a) => a[Math.floor(ctx.rnd() * a.length)], from = pos && !me.away ? 'you' : `the middle of ${me.town ? me.town.name : 'town'}`;
+  const pool = places.filter((p) => FEED_ASK.has(p.kind) && p.name.length > 5 && !isChain(p) && ctx.far(p) < 9000 && ctx.far(p) > 150);
+  const fresh = (k) => !ctx.had.has(k) && ctx.ago(k) > 6;
+  const make = {
+    way: () => {
+      const c = pool.filter((p) => ctx.far(p) >= 400 && fresh('q:way:' + hash36(p.id)));
+      if (!c.length) return null;
+      const p = pick(c), i = Math.round(bearing(ctx.o, p) / 45) % 8, set = [0, 1, 2, 3].map((j) => (i % 2) + 2 * j);      // north, east, south, west, or the four between them
+      return { k: 'q:way:' + hash36(p.id), type: 'q', text: `Which way is ${p.name} from ${from}?`, opts: set.map((j) => cap(COMPASS[j])), right: set.indexOf(i), tell: `${p.name} is ${farText(ctx.far(p))} to the ${COMPASS[i]}.`, ids: [p.id] };
+    },
+    near: () => {
+      const byKind = {};
+      pool.forEach((p) => (byKind[p.kind] = byKind[p.kind] || []).push(p));
+      const kinds = Object.keys(byKind).filter((k) => byKind[k].length > 1);
+      for (let tries = 0; tries < 6 && kinds.length; tries++) {
+        const list = byKind[pick(kinds)], a = pick(list), bs = list.filter((b) => b.name !== a.name && (ctx.far(b) > ctx.far(a) * 1.4 || ctx.far(a) > ctx.far(b) * 1.4));      // clearly nearer, not a coin toss
+        if (!bs.length) continue;
+        const b = pick(bs), two = ctx.rnd() < 0.5 ? [a, b] : [b, a], k = 'q:near:' + hash36(a.id + b.id);
+        if (!fresh(k)) continue;
+        const [nr, fr] = ctx.far(two[0]) < ctx.far(two[1]) ? two : [two[1], two[0]];
+        return { k, type: 'q', text: `Which is nearer to ${from}?`, opts: two.map((p) => p.name), right: two.indexOf(nr), tell: `${nr.name} is ${farText(ctx.far(nr))} away. ${fr.name} is ${farText(ctx.far(fr))}.`, ids: two.map((p) => p.id) };
+      }
+      return null;
+    },
+    open: () => {
+      const c = places.filter((p) => p.hours && FEED_BASE[p.g.id] != null && !FEED_SKIP.has(p.kind) && !isChain(p) && ctx.far(p) < 5000 && fresh('q:open:' + hash36(p.id)) && openState(p));
+      if (!c.length) return null;
+      const p = pick(c);
+      return { k: 'q:open:' + hash36(p.id), type: 'q', live: 'open', text: `Is ${p.name} open right now?`, opts: ['Open', 'Closed'], ids: [p.id] };      // the answer is worked out when you give yours
+    },
+    sun: () => {
+      const k = 'q:sun:' + dayKey(ctx.t);
+      if (!ctx.sun.rise || !fresh(k)) return null;
+      const set = ctx.t < ctx.sun.set, at = set ? ctx.sun.set : sunTimes(ctx.o.lat, ctx.o.lon, addDays(ctx.t, 1)).rise;
+      if (!at) return null;
+      const offs = [-45, -25, 25, 45].sort(() => ctx.rnd() - 0.5).slice(0, 2), times = [0, ...offs].sort((a, b) => a - b);
+      return { k, type: 'q', text: set ? 'When does the sun set today?' : 'When does the sun rise tomorrow?', opts: times.map((x) => clock(new Date(at.getTime() + x * 60000))), right: times.indexOf(0), tell: `The sun ${set ? 'sets' : 'rises'} at ${clock(at)}.`, ids: [] };
+    },
+  };
+  const out = [];
+  for (const kind of ['way', 'near', 'open', 'sun'].sort(() => ctx.rnd() - 0.5)) { if (out.length >= n) break; const q = make[kind](); if (q) out.push(q); }
+  return out;
+}
+const feedTop = (list, n, capOf, most = () => 2) => {      // the best n, with no more than two from one group
+  const out = [], seen = {};
+  for (const c of list.sort((a, b) => b.s - a.s)) {
+    if (out.length >= n) break;
+    const g = capOf ? capOf(c) : '';
+    if (capOf && (seen[g] || 0) >= most(g)) continue;
+    seen[g] = (seen[g] || 0) + 1; out.push(c);
+  }
+  return out;
+};
+function feedDeal() {              // one round: what is on, what is near and open, what is new, and two questions
+  const ctx = feedCtx(), sky = feedSky(ctx), alerts = sky.filter((c) => c.type === 'alert');
+  const rest = [...feedTop(sky.filter((c) => c.type === 'sky'), 1), ...feedTop(feedEvents(ctx), 3, (c) => c.cat), ...feedTop(feedStories(ctx), 2), ...feedTop(feedLinks(ctx), 1), ...(feed.rounds.length % 2 ? feedTop(feedCos(ctx), 1) : [])];
+  const pool = [...rest, ...feedTop(feedPlaces(ctx), Math.max(4, 9 - rest.length), (c) => c.g, (g) => ((ctx.f.like[g] || 0) <= -3 ? 1 : 2))].sort((a, b) => b.s - a.s), cards = [];
+  while (pool.length) {            // best first, but never two of a kind in a row while there is something else to show
+    const last = cards.length ? cards[cards.length - 1].type : '', i = Math.max(0, pool.findIndex((c) => c.type !== last));
+    cards.push(pool.splice(i, 1)[0]);
+  }
+  if (!cards.length && !alerts.length) return [];
+  const qs = feedQuestions(ctx, 2);
+  if (qs[0]) cards.splice(Math.min(2, cards.length), 0, qs[0]);
+  if (qs[1]) cards.splice(Math.min(6, cards.length), 0, qs[1]);
+  cards.unshift(...alerts);
+  cards.forEach((c) => { feed.had.add(c.k); delete c.s; });
+  ctx.f.day.rounds++; save();
+  return cards;
+}
+function feedSit() {               // a sitting lasts until the place or the day changes
+  const key = `${loadedFor}|${dayKey()}`;
+  if (!feed || feed.key !== key) feed = { key, at: Date.now(), rounds: [], had: new Set(), dry: false, topped: false };
+  if (!feed.rounds.length && (places.length || loadState === 'ready' || loadState === 'failed')) { const r = feedDeal(); if (r.length) feed.rounds.push(r); }
+  const first = feed.rounds[0];
+  if (first && !feed.topped && paper && paper.key === paperKey()) {      // the paper arrived after the first round was dealt: its stories and any warning join that round
+    feed.topped = true;
+    if (feed.rounds.length === 1 && !first.some((c) => c.type === 'story')) {
+      const ctx = feedCtx();
+      feedTop(feedStories(ctx), 2).forEach((c, i) => { feed.had.add(c.k); delete c.s; first.splice(Math.min(first.length, 3 + i * 3), 0, c); });
+      feedSky(ctx).filter((c) => c.type === 'alert').forEach((c) => { feed.had.add(c.k); delete c.s; first.unshift(c); });
+    }
+  }
+}
+const feedFind = (k) => (feed ? feed.rounds.flat().find((c) => c.k === k) : null);
+const feedFresh = () => (feed && feed.rounds.length && paper && paper.key === paperKey() ? paper.posts.filter((x) => x.at > feed.at && !feed.had.has('s:' + hash36(x.u))).length : 0);      // stories published since this sitting began
+function feedWhyPlace(p, ctx) {    // the rule that did most to put this place here, in a few words
+  const st = p.hours ? openState(p) : null, near = ctx.far(p) < 900 ? (pos && !me.away ? 'near you' : `${farText(ctx.far(p))} from the middle of town`) : '';
+  const hour = st && st.open && feedHour(p.kind, ctx.m) >= 1 ? (p.kind === 'bar' ? 'evening' : ctx.m < 660 ? 'morning' : ctx.m < 870 ? 'lunchtime' : 'dinnertime') : '';
+  if (me.saved[p.id]) return st && st.open ? 'you saved it and it is open' : 'you saved it';
+  if (ctx.rough && ideaOf('rainy')[3].includes(p.kind)) return 'it is indoors and the weather is rough';
+  if (feedAir(p) && ctx.fair && !ctx.dark) return near ? `it is dry and light out, and it is ${near}` : 'it is dry and light out';
+  if ((ctx.f.like[p.g.id] || 0) >= 3) return 'you often open places like this';
+  if (hour) return `it is open and it is ${hour}`;
+  if (st && st.open && near) return `it is open now and ${near}`;
+  if (near) return `it is ${near}`;
+  if (st && st.open) return 'it is open now';
+  return ctx.f.found[hash36(p.id)] ? 'you opened it before' : 'you have not opened it yet';
+}
+function feedCard(c, ctx) {
+  const k = esc(c.k), eye = (text, more = '') => `<span class="feye"><i></i>${esc(text)}${more}</span>`;
+  const foot = (why, btn = '') => `<div class="ffoot"><span>Why: ${esc(why)}.</span>${btn}</div>`, less = `<button class="fless" data-act="feed-less" data-k="${k}">Fewer like this</button>`;
+  if (c.type === 'place') {
+    const p = byId.get(c.id);
+    if (!p) return '';
+    const st = p.hours ? openState(p) : null, d = distLabel(p);
+    return `<li class="fcard" data-k="${k}" style="--c:${p.g.color}"><button class="fmain" data-act="place" data-id="${esc(p.id)}">
+      ${eye(KIND[p.kind], `${d ? ` · ${arrowTo(p)}${esc(d)}` : ''}${me.saved[p.id] ? ' · ★ saved' : ctx.f.found[hash36(p.id)] ? ' · ✓ found' : ''}`)}
+      <b class="ftitle">${esc(p.name)}</b><span class="fsub">${esc([st && st.text, p.extra || p.addr].filter(Boolean).join(' · ') || p.g.title)}</span></button>${foot(feedWhyPlace(p, ctx), less)}</li>`;
+  }
+  if (c.type === 'event') {
+    const e = ctx.event(c.id);
+    if (!e || e.E <= ctx.t) return '';
+    const [label, color] = ECAT[catOf(e)] || ['Event', '#6b7280'], mins = Math.round((e.S - ctx.t) / 60000);
+    const today = mins <= 0 || dayKey(e.S) === dayKey(ctx.t), tomorrow = !today && dayKey(e.S) === dayKey(addDays(ctx.t, 1));
+    const when = mins <= 0 ? (e.ad ? 'Today · all day' : `On now until ${clock(e.E)}`) : `${today ? 'Today' : tomorrow ? 'Tomorrow' : e.S.toLocaleDateString([], { weekday: 'long' })} · ${e.ad ? 'all day' : clock(e.S)}`;
+    const why = e.mine || planFor(e.id) ? 'it is in your plans' : mins <= 0 ? 'it is on now' : mins <= 120 ? `it starts in ${feedSpan(mins)}` : today ? 'it is later today' : tomorrow ? 'it is tomorrow' : 'it is coming up';
+    return `<li class="fcard" data-k="${k}" style="--c:${color}"><button class="fmain" data-act="event" data-id="${esc(e.id)}">${eye(`${label} · ${when}`)}
+      <b class="ftitle">${esc(e.t)}</b><span class="fsub">${esc([e.v, e.r, distLabel(e)].filter(Boolean).join(' · ') || e.who || e.g || '')}</span></button>${foot(why, less)}</li>`;
+  }
+  if (c.type === 'story') {
+    const p = c.named ? byId.get(c.named) : null;
+    return `<li class="fcard" data-k="${k}" style="--c:var(--sun)"><a class="fmain" href="${esc(c.u)}" target="_blank" rel="noopener">${eye(`${c.src || 'News'} · ${stamp(c.at)}`)}
+      <b class="ftitle">${esc(c.t)}</b>${c.x ? `<span class="fsub">${esc(firstSentences(c.x, 170))}</span>` : ''}</a>${foot(p ? `it names ${p.name}` : Date.now() - c.at < 3 * 3600e3 ? 'it is new in the paper' : 'it is in today’s paper',
+    p ? `<button class="fless" data-act="place" data-id="${esc(p.id)}">Open the place</button>` : '')}</li>`;
+  }
+  if (c.type === 'link') return `<li class="fcard" data-k="${k}" style="--c:var(--line)"><a class="fmain" href="${esc(c.u)}" target="_blank" rel="noopener">${eye(`Guide · ${c.sec}`)}
+      <b class="ftitle">${esc(c.t)}</b><span class="fsub">${esc(c.x)}</span></a>${foot('it is one of the services in the Guide')}</li>`;
+  if (c.type === 'co') return `<li class="fcard" data-k="${k}" style="--c:var(--line)"><a class="fmain" href="https://stocks.apple.com/symbol/${encodeURIComponent(c.t)}" target="_blank" rel="noopener">${eye(`Listed company · ${c.t}`)}
+      <b class="ftitle">${esc(c.n)}</b><span class="fsub">Its headquarters is in ${esc(hereName())}. Opens in Apple’s Stocks.</span></a>${foot(c.total > 1 ? `it is one of ${c.total} listed companies based here` : 'it is the listed company based here')}</li>`;
+  if (c.type === 'alert') return `<li class="fcard alert" data-k="${k}"><button class="fmain" data-act="tab" data-tab="paper">${eye('Weather warning')}
+      <b class="ftitle">${esc(c.t)}</b>${c.x ? `<span class="fsub">${esc(c.x)}</span>` : ''}</button><div class="ffoot"><span>From the National Weather Service. The Paper has the forecast.</span></div></li>`;
+  if (c.type === 'sky') {
+    const mins = c.at ? Math.round((c.at - ctx.t) / 60000) : 0;
+    const t = c.at ? (mins > 0 ? `${c.set ? 'Sunset' : 'Sunrise'} in ${feedSpan(mins)}` : c.set ? 'The sun has set' : 'The sun is up') : c.t;
+    return `<li class="fcard" data-k="${k}" style="--c:var(--sun)"><div class="fmain">${eye(c.src ? `Forecast · ${c.src}` : 'Sky')}<b class="ftitle">${esc(t)}</b><span class="fsub">${esc(c.x)}</span></div></li>`;
+  }
+  const done = c.a != null;        // a question
+  return `<li class="fcard fq" data-k="${k}"><div class="fmain">${eye('Question')}<b class="ftitle">${esc(c.text)}</b></div>
+    <div class="fopts${c.opts.length === 3 ? ' three' : ''}">${c.opts.map((o, i) => `<button data-act="feed-answer" data-k="${k}" data-i="${i}"${done ? ' disabled' : ''} class="${done && i === c.right ? 'right' : ''}${done && i === c.a ? ' picked' : ''}">${done && i === c.right ? '✓ ' : ''}${esc(o)}</button>`).join('')}</div>
+    ${done ? `<p class="ftell"><b>${c.a === c.right ? 'Right.' : 'Not this time.'}</b> ${esc(c.tell)}${c.run >= 3 ? ` ${c.run} right in a row.` : ''}${c.ids.some((id) => byId.get(id)) ? `<span class="fgo">${c.ids.filter((id) => byId.get(id)).map((id) => `<button class="near" data-act="place" data-id="${esc(id)}">${esc(byId.get(id).name)}</button>`).join('')}</span>` : ''}</p>` : ''}</li>`;
+}
+function viewFeed() {
+  const f = feedMe();
+  feedSit();
+  const ctx = feedCtx(), found = Object.keys(f.found).length, lv = feedLevel(found);
+  const read = !!me.paperRead && dayKey(new Date(me.paperRead)) === dayKey(new Date());
+  const goals = [['Open 3 places', f.day.found, 3], ['Answer 3 questions', f.day.asked, 3], ['Read today’s paper', read ? 1 : 0, 1]];
+  const score = `<div class="fscore" role="group" aria-label="Your tally"><div><b>${found}</b><span>${found === 1 ? 'place' : 'places'} found</span></div>
+    <div><b>${f.q.asked ? `${f.q.right} of ${f.q.asked}` : '0'}</b><span>${f.q.asked ? 'answers right' : 'answers yet'}</span></div>
+    <div><b>${f.run}</b><span>${f.run === 1 ? 'day so far' : 'days in a row'}</span></div></div>
+    <div class="fhead"><b>Today’s three${goals.every(([, n, of]) => n >= of) ? ' · done' : ''}</b><button data-act="feed-how">${esc(lv.name)} · how the feed is ordered</button></div>
+    <div class="fthree">${goals.map(([t, n, of]) => `<span${n >= of ? ' class="done"' : ''}><i>${n >= of ? '✓' : '○'}</i><span>${esc(t)}<small>${n >= of ? 'done' : `${Math.min(n, of)} of ${of}`}</small></span></span>`).join('')}</div>`;
+  let body = '';
+  feed.rounds.forEach((round, i) => { body += `<h2 class="sec" id="fr${i}">Round ${i + 1}${i ? '' : ` <span>${esc(hereName())}</span>`}</h2><ul class="fcards">${round.map((c) => feedCard(c, ctx)).join('')}</ul>`; });
+  if (!feed.rounds.length) body = `<p class="empty">${loadState === 'failed' ? `${navigator.onLine === false ? 'You are offline, so the places near you could not load.' : 'The map servers did not answer, so the places near you did not load.'} <button class="near" data-act="refresh">Try again</button>`
+    : loadState === 'ready' ? 'Nothing is listed near here yet.' : 'Gathering what is around you…'}</p>`;
+  const fresh = feedFresh();
+  const end = !feed.rounds.length ? '' : feed.dry ? '<div class="fend"><p>That is everything listed near here for now. Events and stories arrive through the day.</p></div>'
+    : `<div class="fend"><p>End of round ${feed.rounds.length}. Today: ${esc(plural(f.day.found, 'place'))} found${f.day.asked ? `, ${f.day.right} of ${f.day.asked} answers right` : ''}.</p><button class="ghost" data-act="feed-more">Next round</button></div>`;
+  return `<div class="split"><aside class="side">${score}</aside><div class="main-col">${fresh ? `<button class="pill on fnew" data-act="feed-new">${fresh} new in the paper · show</button>` : ''}${body}${end}</div></div>`;
+}
+function feedWatch() {             // a card that stays on screen for a moment has been seen: it will not be dealt again for a few days
+  if (feedIO) { feedIO.disconnect(); feedIO = null; }
+  if (tab !== 'feed' || !me.town || !('IntersectionObserver' in window)) return;
+  const f = feedMe(), timers = new Map();
+  feedIO = new IntersectionObserver((rows) => {
+    for (const r of rows) {
+      const k = r.target.dataset.k;
+      if (!r.isIntersecting) { clearTimeout(timers.get(k)); timers.delete(k); continue; }
+      if (f.seen[k] === f.day.d || timers.has(k)) continue;
+      timers.set(k, setTimeout(() => {
+        timers.delete(k);
+        if (tab !== 'feed' || document.hidden) return;
+        f.seen[k] = f.day.d; f.day.cards++;
+        clearTimeout(feedSaver); feedSaver = setTimeout(save, 1500);
+      }, 900));
+    }
+  }, { root: $('#view'), threshold: 0.6 });
+  document.querySelectorAll('#view .fcard[data-k]').forEach((el) => feedIO.observe(el));
+}
+function feedSheet() {
+  const f = feedMe(), found = Object.keys(f.found).length, lv = feedLevel(found);
+  const name = (k) => (k.startsWith('e:') ? `${(ECAT[k.slice(2)] || ['other'])[0].toLowerCase()} events` : ((GROUPS.find((g) => g[0] === k) || [0, k])[1]).toLowerCase());
+  const more = Object.keys(f.like).filter((k) => f.like[k] >= 1).sort((a, b) => f.like[b] - f.like[a]).map(name), fewer = Object.keys(f.like).filter((k) => f.like[k] <= -1).map(name);
+  const here = GROUPS.filter(([id]) => FEED_BASE[id] != null).map(([id, title, color]) => {
+    const all = places.filter((p) => p.g.id === id && !FEED_SKIP.has(p.kind)), n = all.filter((p) => f.found[hash36(p.id)]).length;
+    return all.length ? `<div class="stat" style="--k:${color}"><b>${esc(title)}</b><span>${n} of ${all.length}</span><div class="bar"><i style="width:${Math.max(n ? 2 : 0, n / all.length * 100).toFixed(1)}%"></i></div></div>` : '';
+  }).join('');
+  openSheet(`<h3>How the feed is ordered</h3>
+    <p class="fine">The order is worked out ${HERE}, by these rules. What you open is not sent anywhere.</p>
+    <ol class="frules">
+      <li>An event comes first when it starts within two hours or is on now. Your own plans come before the rest.</li>
+      <li>A place ranks higher when it is open, when it is near, and when it fits the hour: coffee in the morning, dinner in the evening.</li>
+      <li>Parks and other outdoor places drop after dark and in rough weather. Indoor places rise when it rains.</li>
+      <li>Stories come from the paper, newest first, each one once.</li>
+      <li>Opening or saving a place brings more of its kind. “Fewer like this” brings fewer: at most one of that kind in a round. Both fade over a few weeks.</li>
+      <li>A card you have seen stays away for a few days.</li>
+      <li>Some chance is mixed in, so two rounds are not the same.</li>
+    </ol>
+    <h4>What it has picked up from you</h4>
+    <p class="fine">${more.length || fewer.length ? `${more.length ? `More of: ${esc(more.join(', '))}. ` : ''}${fewer.length ? `Fewer of: ${esc(fewer.join(', '))}.` : ''}` : 'Nothing yet. It learns from the places you open and save.'}</p>
+    <button class="ghost" data-act="feed-forget">Forget what it has picked up</button>
+    <h4>Your tally</h4>
+    <div class="sh-meta"><span><b>${esc(lv.name)}</b>${lv.next ? ` · ${lv.left} more ${lv.left === 1 ? 'place' : 'places'} to ${esc(lv.next)}` : ''}</span>
+      <span>${found} ${found === 1 ? 'place' : 'places'} found · ${f.q.right} of ${f.q.asked} answers right${f.q.best >= 3 ? ` · best run ${f.q.best}` : ''} · ${f.day.cards} ${f.day.cards === 1 ? 'card' : 'cards'} seen today</span></div>
+    ${here ? `<h4>Found in ${esc(hereName())}</h4><div class="stats">${here}</div>` : ''}
+    <p class="fine" style="margin-top:12px">A place is found when you open it in Daylight. “Been there”, under Mine, is for places you have stood at with location on.</p>`);
+}
+const TAB_NAME = { guide: 'Guide', feed: 'Feed', map: 'Explore', paper: 'Paper', events: 'Happening', mine: 'Mine' };
 function render() {                 // draw the current tab; whatever had focus keeps it
   const fk = focusKey($('#app'));
   draw();
@@ -755,12 +1100,13 @@ function draw() {
   $('#view').hidden = onMap;
   if (ob) { if (!$('#pq')) { $('#view').innerHTML = viewWelcome(); loadCounties().catch(() => {}); } return; }
   startWatch();                                    // the precise fix only while the map is the page on screen
-  if (onMap) return showMap();
+  if (onMap) { feedWatch(); return showMap(); }
   const keep = $('#view').dataset.tab === tab ? $('#view').scrollTop : 0;
-  $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? '' : `<h1 class="sr">${TAB_NAME[tab]}</h1>`}${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine()}</div>`;
+  $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? '' : `<h1 class="sr">${TAB_NAME[tab]}</h1>`}${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : tab === 'feed' ? viewFeed() : viewMine()}</div>`;
   $('#view').dataset.tab = tab;
   $('#view').scrollTop = keep;
   if (tab === 'paper') showBrief();
+  feedWatch();
 }
 
 // ------------------------------------------------------------------ anywhere in America
@@ -866,7 +1212,7 @@ async function goToPlace(p) {                      // p: {name, admin, lat, lon,
     else if (me.county && !me.county.facts) { me.town.mid = 1; save(); }
   }
   paper = paper && paper.key === paperKey() ? paper : null;
-  if (!['map', 'paper', 'guide'].includes(tab)) tab = 'map';
+  if (!['map', 'paper', 'guide', 'feed'].includes(tab)) tab = 'map';
   render();
   wx = await getWeather();
   await loadData(true);
@@ -1231,7 +1577,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 43;
+const APP_V = 44;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1595,7 +1941,7 @@ function printPaper(force) {       // gather everything at once; a source that f
       paperNone = '';
       paper = { key, at: Date.now(), posts: got, scope: cfg.auto ? autoScope : 'local', missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse, fema, quakes };
       writeJSON(K_PAPER, paper);
-    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if (tab === 'paper' && $('#sheet').hidden && (paper !== was || paperNone === key)) render(); else { markTabs(); renderSky(); nativeDay(); } });      // nothing new: the page stays as it is, or it would ask again without end
+    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if ((tab === 'paper' || tab === 'feed') && $('#sheet').hidden && (paper !== was || paperNone === key)) render(); else { markTabs(); renderSky(); nativeDay(); } });      // nothing new: the page stays as it is, or it would ask again without end
   return paperJob;
 }
 function moonText(d) {
@@ -2201,6 +2547,8 @@ function closeSheet() {
   if (was) { refocus(document.body, sheetFrom); sheetFrom = null; }      // back to what opened it
   nativeChrome();
   nativeShowing(null);
+  feedFound.last = null;
+  if (was && tab === 'feed' && me.town) render();      // the tally and the found marks may have changed
 }
 function toast(msg) {
   announce(msg);
@@ -2238,6 +2586,7 @@ function placeSheet(id) {
     <p class="fine" style="margin-top:12px">Place details come from OpenStreetMap and can be out of date.</p>`);
   if ($('#livebox')) showBikes(p);
   if ($('#applebox')) showApple(p);
+  feedFound(p);
   nativeShowing({ kind: 'place', id, title: p.name, sub: KIND[p.kind] || '', addr: p.addr || '', lat: p.lat, lon: p.lon });
 }
 // The iPhone app asks Apple Maps about a place when its sheet opens: how long it takes to get there from where you are,
@@ -2356,7 +2705,7 @@ function settingsSheet() {
     <button class="ghost" data-act="clear-cache">Clear downloaded data</button>
     <button class="ghost" data-act="reload">Reload Daylight</button>
     <h4>Privacy</h4>
-    <p class="fine">There is no account and no Daylight server, and Daylight does not track you. Your circles, plans, notes, saved places and visits are stored only ${HERE}.
+    <p class="fine">There is no account and no Daylight server, and Daylight does not track you. Your circles, plans, notes, saved places and visits are stored only ${HERE}. So is what the Feed keeps: the places you opened, your answers to its questions, and which kinds of place you open most.
       To show anything, the app asks other services for data. Each one sees your internet address, plus what is listed here:</p>
     <ul class="fine">
       <li><b>Weather and earthquakes</b> (Open-Meteo, National Weather Service, USGS): your position rounded to about half a mile, or the place you picked.</li>
@@ -2388,7 +2737,7 @@ async function obLocate() {
   me.useLocation = true; me.away = false; me.county = null;
   const pk = packFor(p);
   me.town = pk ? { name: pk.name, admin: pk.admin, lat: p.lat, lon: p.lon } : { ...(await reverseName(p)), lat: p.lat, lon: p.lon };
-  save(); closeSheet(); mapFresh = true; if (!['map', 'paper', 'guide'].includes(tab)) tab = 'map'; render(); startWatch();
+  save(); closeSheet(); mapFresh = true; if (!['map', 'paper', 'guide', 'feed'].includes(tab)) tab = 'map'; render(); startWatch();
   wx = await getWeather(); await loadData(true);
   if (first) { readInvite(); openShared(); }
 }
@@ -2504,7 +2853,46 @@ const ACTIONS = {
   place: (el) => placeSheet(el.dataset.id),
   companies: () => { const cos = companiesHere(); if (cos.length) openSheet(`<h3>Listed companies based in ${esc(hereName())}</h3><ul class="rows">${cos.map(stockRow).join('')}</ul>
     <p class="fine" style="margin-top:12px">Companies on the New York Stock Exchange or Nasdaq${companies.at ? `, as of ${esc(companies.at)}` : ''}. Each opens in Apple’s Stocks. Headquarters: Wikipedia’s S&amp;P index lists and Wikidata, which anyone can correct. Listings: Nasdaq Trader.</p>`); },
-  event: (el) => eventSheet(el.dataset.id),
+  event: (el) => { const e = findEvent(el.dataset.id); if (e && tab === 'feed') feedLike('e:' + catOf(e), 0.5); eventSheet(el.dataset.id); },
+  'feed-more': () => {
+    const r = feedDeal();
+    if (r.length) feed.rounds.push(r); else feed.dry = true;
+    if (NATIVE) NATIVE.haptic('tick');
+    render();
+    const h = r.length && $(`#fr${feed.rounds.length - 1}`);
+    if (h) h.scrollIntoView({ behavior: glide(), block: 'start' });
+  },
+  'feed-new': () => {
+    const cs = feedStories(feedCtx()).filter((c) => c.at > feed.at).sort((a, b) => b.at - a.at);
+    cs.forEach((c) => { feed.had.add(c.k); delete c.s; });
+    feed.rounds[0].unshift(...cs); feed.at = Date.now();
+    render(); $('#view').scrollTo({ top: 0, behavior: glide() });
+  },
+  'feed-less': (el) => {
+    const c = feedFind(el.dataset.k);
+    if (!c) return;
+    const f = feedMe(), p = c.type === 'place' ? byId.get(c.id) : null, e = c.type === 'event' ? findEvent(c.id) : null;
+    if (p) feedLike(p.g.id, -4);
+    if (e) feedLike('e:' + catOf(e), -4);
+    f.seen[c.k] = f.day.d;
+    feed.rounds.forEach((r) => { const i = r.indexOf(c); if (i >= 0) r.splice(i, 1); });
+    save(); render(); toast(p ? `Fewer ${p.g.title.toLowerCase()} places from now on.` : 'Fewer like this from now on.');
+  },
+  'feed-answer': (el) => {
+    const c = feedFind(el.dataset.k);
+    if (!c || c.a != null) return;
+    const f = feedMe();
+    if (c.live === 'open') { const p = byId.get(c.ids[0]), st = p && openState(p); if (!st) return; c.right = st.open ? 0 : 1; c.tell = `${st.text}.`; }
+    c.a = +el.dataset.i;
+    const ok = c.a === c.right;
+    f.q.asked++; f.day.asked++;
+    if (ok) { f.q.right++; f.day.right++; f.q.run++; f.q.best = Math.max(f.q.best, f.q.run); } else f.q.run = 0;
+    c.run = f.q.run; f.seen[c.k] = f.day.d;
+    save(); if (NATIVE) NATIVE.haptic(ok ? 'done' : 'tap');
+    render(); announce(`${ok ? 'Right.' : 'Not this time.'} ${c.tell}`);
+  },
+  'feed-how': () => feedSheet(),
+  'feed-forget': () => { const f = feedMe(); f.like = {}; f.seen = {}; save(); closeSheet(); if (tab === 'feed') render(); toast('Forgotten. The feed goes by its rules alone.'); },
   range: (el) => { range = el.dataset.k; eshow = 80; render(); },
   ecat: (el) => { ecat = el.dataset.k; eshow = 80; render(); },
   'more-events': () => { eshow += 120; render(); },
@@ -2517,7 +2905,7 @@ const ACTIONS = {
   'apple-show': (el) => { if (NATIVE && NATIVE.placeShow) NATIVE.placeShow(el.dataset.what); },
   'show-on-map': (el) => { const p = byId.get(el.dataset.id); if (!p) return; if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); } focus = p; chosen = 'p:' + p.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
   'show-event': (el) => { const e = findEvent(el.dataset.id); if (!e) return; filter = 'events'; resetSearch(); focus = e; chosen = 'e:' + e.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
-  'save-place': (el) => { const id = el.dataset.id; if (me.saved[id]) delete me.saved[id]; else me.saved[id] = 1; save(); placeSheet(id); if (tab === 'map') { renderChips(); drawMarkers(); renderDeck(); } else render(); },
+  'save-place': (el) => { const id = el.dataset.id; if (me.saved[id]) delete me.saved[id]; else { me.saved[id] = 1; if (byId.get(id)) feedLike(byId.get(id).g.id, 2); } save(); placeSheet(id); if (tab === 'map') { renderChips(); drawMarkers(); renderDeck(); } else render(); },
   been: (el) => { const id = el.dataset.id; if (me.been[id]) delete me.been[id]; else me.been[id] = dayKey(); save(); placeSheet(id); if (tab === 'map') drawMarkers(); else render(); },
   keep: (el) => {
     const id = el.dataset.id, i = me.plans.findIndex((p) => p.id === id);
@@ -2713,14 +3101,14 @@ setInterval(() => {
   checkVersion(); refreshLive();
   getWeather().then((w) => { wx = w; });
   printPaper().then(() => { markTabs(); });
-  if ($('#sheet').hidden && !typingNow() && (tab === 'events' || tab === 'mine' || tab === 'guide')) render();      // drop what has ended, and move the Guide on with the day
+  if ($('#sheet').hidden && !typingNow() && (tab === 'events' || tab === 'mine' || tab === 'guide' || tab === 'feed')) render();      // drop what has ended, and move the Guide and the Feed on with the day
 }, 60000);
 window.addEventListener('hashchange', readInvite);
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-try { const was = sessionStorage.getItem('daylight.tab'); sessionStorage.removeItem('daylight.tab'); if (['map', 'paper', 'events', 'guide', 'mine'].includes(was)) tab = was; } catch { /* fine */ }      // a reload comes back to the tab you were on
-if (['map', 'paper', 'events', 'guide', 'mine'].includes(QS.get('tab'))) tab = QS.get('tab');
+try { const was = sessionStorage.getItem('daylight.tab'); sessionStorage.removeItem('daylight.tab'); if (TAB_NAME[was]) tab = was; } catch { /* fine */ }      // a reload comes back to the tab you were on
+if (TAB_NAME[QS.get('tab')]) tab = QS.get('tab');
 if (tab === 'paper') openPaper();
 wake().then(readInvite).then(readLink);
 if (NATIVE) {

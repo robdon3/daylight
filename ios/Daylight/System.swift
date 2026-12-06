@@ -75,11 +75,11 @@ enum Spotlight {
 // MARK: Siri and Shortcuts
 
 enum Section: String, AppEnum {
-    case guide, map, paper, events, mine
+    case guide, map, paper, events, mine, feed      // raw values are kept by saved shortcuts: add at the end, never rename
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Section"
     static let caseDisplayRepresentations: [Section: DisplayRepresentation] = [
-        .guide: "Guide", .map: "Explore", .paper: "Paper", .events: "Happening", .mine: "Mine",
+        .guide: "Guide", .feed: "Feed", .map: "Explore", .paper: "Paper", .events: "Happening", .mine: "Mine",
     ]
 }
 

@@ -9,6 +9,13 @@ A companion for where you live: the places, the people and what's happening, on 
 - **Guide.** Opens with the shape of your day: what fits the part of the day you are in (lunch at midday, coffee in the
   afternoon, the gym or a drink after work), counted for what is open within a walk. Then how to get things done in the county, with "nearest" buttons, and hand-offs that open the usual apps for
   food, hotels, cars, jobs and buying and selling with your town already filled in.
+- **Feed.** The county comes to you, a round of about a dozen cards at a time: an event that is on or about to start, a place
+  that is open and near, two stories from the paper, a county service, the forecast, and two questions about where things are
+  (which way is the library, which of two parks is nearer, is this cafe open). Each card says why it is there, and
+  "How the feed is ordered" lists the rules: the hour, the weather, daylight, distance, and what you have opened before.
+  "Fewer like this" turns a kind of place down. It keeps a small tally: places found (a place is found when you open it),
+  answers right, days in a row, and three small things to do today. There is no timer, nothing to lose and nothing
+  is sent anywhere: what the Feed keeps is on the device with everything else you save.
 - **Explore.** A map of what is around you in nine groups, from parks and libraries to food, hotels and transit. County borders are
   drawn on it, and a button moves the app to whichever county you browse into. One tap
   filters it to an idea: breakfast, lunch, dinner, coffee, drinks, dessert, tonight, date night, with kids, free, rainy day, outside. Search places, or type a county, city

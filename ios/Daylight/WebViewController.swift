@@ -25,9 +25,9 @@ final class WebViewController: UIViewController {
     /// safe area and fills the rest with its own background.
     private var barFloats: Bool { if #available(iOS 26.0, *) { true } else { false } }
     private var barWanted = false, barCovered = false, barInset: CGFloat = -1
-    /// The page's five sections, in the order the website's own tab row has them.
+    /// The page's six sections, in the order the website's own tab row has them.
     private static let tabs: [(id: String, title: String, symbol: String)] = [
-        ("guide", "Guide", "safari"), ("map", "Explore", "map"), ("paper", "Paper", "newspaper"), ("events", "Happening", "calendar"), ("mine", "Mine", "person.2"),
+        ("guide", "Guide", "safari"), ("feed", "Feed", "rectangle.stack"), ("map", "Explore", "map"), ("paper", "Paper", "newspaper"), ("events", "Happening", "calendar"), ("mine", "Mine", "person.2"),
     ]
 
     init(start: URL?) {
@@ -135,7 +135,7 @@ final class WebViewController: UIViewController {
         barWanted = ask["tabs"] as? Bool ?? false
         barCovered = ask["covered"] as? Bool ?? false
         if let i = Self.tabs.firstIndex(where: { $0.id == ask["tab"] as? String }) { tabBar.selectedItem = tabBar.items?[i] }
-        if let paper = tabBar.items?[2] {      // new stories: a quiet dot. A weather warning: a red mark
+        if let i = Self.tabs.firstIndex(where: { $0.id == "paper" }), let paper = tabBar.items?[i] {      // new stories: a quiet dot. A weather warning: a red mark
             let badge = ask["badge"] as? String ?? ""
             paper.badgeValue = badge == "alert" ? "!" : badge == "dot" ? "" : nil
             paper.badgeColor = badge == "alert" ? .systemRed : view.tintColor

@@ -181,6 +181,17 @@ Checked for the Siri, Apple Intelligence, widget and Stocks work (December 6, 20
 | The website, in a browser | No listed companies, no summary and no mention of Apple Intelligence; the paper and Settings as before |
 | Release archive for a real iPhone, unsigned | Builds with the widget extension inside. 2.7 MB. None of the debug hooks are in the binary |
 
+Checked for the Feed tab (December 6, 2026):
+
+| Device | What was checked |
+|---|---|
+| iPhone 18 Pro Max, iOS 27.2 | Six items in the glass tab bar with their labels whole; `daylight://tab/feed`; a round of cards; answering a question by tap, right and wrong; opening a place from a card, the sheet closing back to the same spot with the card marked found and the tally moved; a second round with a listed company in it |
+| iPhone 16 Pro, iOS 18.5 | Six items in the classic tab bar; the Feed tab opened by tap; the first round |
+| iPhone Duo, iOS 27.2 | Closed: six items in the tab bar, the tally and cards clear of the side column. Open: the side rail with Feed in it, tally on the left, cards on the right |
+| The website, in a browser | At phone and desktop widths, by day and after dark: questions, places found, "Fewer like this" (that kind then limited to one a round), "Next round", new stories joining from the paper, the sheet of rules and "Forget what it has picked up"; the other five tabs as before |
+
+The "Open Daylight" shortcut has Feed among its sections. That was built, not run.
+
 Not checked:
 
 - Siri by voice, on any device. The actions were run from the Shortcuts app.
