@@ -202,6 +202,8 @@ final class WebViewController: UIViewController {
             do { return ["text": try await Mind.brief(day)] } catch let off as Mind.Off { throw BridgeError(off.state) }
         case "place":
             return await places.about(ask)
+        case "route":
+            return await places.route(ask)
         case "placeshow":
             places.show(text("what"), over: front)
         case "status":

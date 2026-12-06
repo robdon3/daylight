@@ -78,6 +78,14 @@ What the app adds over the website:
   (`MKDirections`), Look Around where Apple has it, and Apple's own page for the place (hours, phone, photos) when
   Apple has a place within 150 m whose name shares a word with it. The button carries Apple's name for the place, so
   a wrong match can be seen before it is opened.
+- **Directions are drawn on Daylight's own map.** "Directions" on a place's sheet asks Apple Maps for the way from
+  where you are (`MKDirections`, in `Places.route`), on foot under a mile and a half and by car beyond it. The page
+  draws the line, moves the map to show all of it, and puts a bar where the cards were: the time and distance, Walk
+  and Drive, the turns ("Steps"; on a wide screen they are listed in the side panel), a link that starts the same
+  trip in the Maps app, and a button that ends it and brings the cards back. Daylight does not speak the turns or
+  follow you along the way; for that the trip is handed to the Maps app. The bar says so plainly when Daylight does
+  not know where you are, when Apple has no way there, and when the answer did not arrive. The website has no
+  directions of its own and keeps its link to Apple Maps.
 - **Liquid Glass only on the controls**, as Apple's guidance asks: the tab bar and the two map buttons (locate, and
   "Update map"). Content stays plain. Sheets are inset from the screen's edge with corners that follow the screen's.
 - **The sky behind the header is drawn with Metal**: one full-screen shader that blends the website's night, dawn,
@@ -190,6 +198,20 @@ Checked for the Feed tab (December 6, 2026):
 | iPhone 16 Pro, iOS 18.5 | Six items in the classic tab bar; the Feed tab opened by tap; the first round |
 | iPhone Duo, iOS 27.2 | Closed: six items in the tab bar, the tally and cards clear of the side column. Open: the side rail with Feed in it, tally on the left, cards on the right |
 | The website, in a browser | At phone and desktop widths, by day and after dark: questions, places found, "Fewer like this" (that kind then limited to one a round), "Next round", new stories joining from the paper, the sheet of rules and "Forget what it has picked up"; the other five tabs as before |
+
+Checked for directions (December 6, 2026):
+
+| Device | What was checked |
+|---|---|
+| iPhone 18 Pro Max, iOS 27.2 | "Directions" on a place's sheet by tap: the map shown, the line drawn and all of it in view, the bar with time and distance; Drive; "Steps" and "Back to the map"; ending directions, with the cards back and the place still chosen; "Apple Maps" leaving for the Maps app; the three messages (location off; no way there, with a destination at sea; the answer not arriving) |
+| iPhone 16 Pro, iOS 18.5 | A walking route drawn from Apple's blue dot, with the bar |
+| iPhone Duo, iOS 27.2 | Closed: the bar above the tab bar. Open: the turns listed in the side panel beside the map. Unfolding with a route up: the filters and the panel redrawn, the whole route back in view |
+| The website, in a browser | "Directions" is still the link to Apple Maps; no bar; nothing new in the console |
+
+Not checked for directions: a physical iPhone, a route while moving (the line does not follow you; it is the way
+from where you were when you asked), a long drive across several counties, VoiceOver on the bar and the list of
+turns, "Try again" after a failed answer, the bar in daylight colors, and what the Maps app shows after the hand-over (on the simulator Maps stopped
+at its own first-run screens).
 
 The "Open Daylight" shortcut has Feed among its sections. That was built, not run.
 

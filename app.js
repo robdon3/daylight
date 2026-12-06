@@ -1577,7 +1577,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 45;
+const APP_V = 46;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -2217,7 +2217,7 @@ function drawDeck() {
   const items = [...evs.map((e) => ({ k: 'e:' + e.id, e })), ...(seenP.length ? seenP : allP).slice().sort((x, y) => (text ? 0 : placeRank(x) - placeRank(y)) || d2(x) - d2(y)).slice(0, 16).map((p) => ({ k: 'p:' + p.id, p }))];
 
   let mine = thingOf(chosen);
-  if (chosenAuto || !mine || (map && !map.getBounds().contains([mine.lat, mine.lon]))) { chosen = items.length ? items[0].k : null; chosenAuto = true; mine = null; }
+  if (chosenAuto || !mine || (!(route && route.to.k === chosen) && map && !map.getBounds().contains([mine.lat, mine.lon]))) { chosen = items.length ? items[0].k : null; chosenAuto = true; mine = null; }
   else if (!items.some((it) => it.k === chosen)) items.unshift(chosen[0] === 'p' ? { k: chosen, p: mine } : { k: chosen, e: mine });   // the pin you tapped, even if it is not among the nearest
 
   const card = (it) => {
@@ -2339,9 +2339,10 @@ function relayout() {                // the screen turned or the window changed 
   scrollTo(0, 0);                    // iPhones can leave the page nudged sideways after a turn
   nativeChrome();
   if (tab !== 'map' || !map) { if (me.town && tab === 'guide') renderSky(); return; }
-  map.invalidateSize(); drawMarkers(); renderDeck();
+  map.invalidateSize(); drawMarkers(); renderChips(); renderDeck();      // the filters too: a wide screen shows a few, a narrow one swipes through all of them
 }
 function deckScrolled() {
+  if (route) return;                 // the cards are put away while directions are up: the place you are going to stays the chosen one
   const deck = $('#deck');
   if (wide() || !deckKeys.length || Math.abs(deck.scrollLeft - deckAt) < 3) return;
   deckAt = -99;
@@ -2369,7 +2370,7 @@ function showMap() {
   map.invalidateSize();
   if (focus) { seat(focus.lat, focus.lon, Math.max(map.getZoom(), 17)); focus = null; mapFresh = false; }
   else if (mapFresh) { mapFresh = false; const o = origin(); if (viewZoom) map.setView([o.lat, o.lon], viewZoom); else seat(o.lat, o.lon, pos ? 16 : 14); }
-  moveMe(); drawMarkers(); renderDeck(); loadBorders();
+  moveMe(); drawMarkers(); renderDeck(); loadBorders(); drawRoute();
 }
 // ---- county borders: outlines of the counties in view, from the Census Bureau's boundary service (about 20 KB a view)
 let borderLayer = null, borderRenderer = null, borderHave = new Map(), borderBox = null, borderTol = 0, borderJob = 0, borderSig = '', centerCounty = null;
@@ -2569,7 +2570,8 @@ function placeSheet(id) {
       ${openState(p) ? `<span><b style="color:var(--${openState(p).open && !openState(p).soon ? 'ok' : 'warn'})">${esc(openState(p).text)}</b></span>` : ''}${p.hours ? `<span>Hours: ${esc(p.hours)}</span>` : ''}${awayText(p) ? `<span>${arrowTo(p)} ${esc(awayText(p))}${wayTo(p) ? ` to the ${wayTo(p).word}` : ''}</span>` : ''}
       ${me.been[id] ? `<span>Been there ${esc(me.been[id])}</span>` : ''}</div>
     <div class="btns">
-      <a class="primary slim" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=w&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Directions</a>
+      ${NATIVE && NATIVE.route ? `<button class="primary slim" data-act="route" data-id="${esc(id)}">Directions</button>`
+        : `<a class="primary slim" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=w&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Directions</a>`}
       <button class="ghost" data-act="show-on-map" data-id="${esc(id)}">Show on map</button>
       <button class="ghost${me.saved[id] ? ' on' : ''}" data-act="save-place" data-id="${esc(id)}">${me.saved[id] ? '★ Saved' : '☆ Save'}</button>
       <button class="ghost${me.been[id] ? ' on' : ''}" data-act="been" data-id="${esc(id)}">${me.been[id] ? '✓ Been there' : 'I’ve been here'}</button>
@@ -2601,6 +2603,87 @@ function showApple(p) {
     el.innerHTML = `<h4>From Apple Maps</h4>${trip}${btns ? `<div class="btns">${btns}</div>` : ''}`;
     el.hidden = false;
   }).catch(() => {});
+}
+// ---- directions, in the iPhone app: the way to a place from Apple Maps, drawn on the map here, with the time, the distance and the turns in words.
+// Spoken turn-by-turn stays with the Maps app, which the bar links to. The website has no router of its own and goes on handing the trip to Maps.
+let route = null, routeLayer = null, routeJob = 0;      // route: { to: { k, lat, lon, name }, by, state: 'loading' | 'ok' | 'none' | 'failed' | 'nowhere', from, minutes, meters, steps, notes, line }
+const routeLink = (r) => `https://maps.apple.com/?daddr=${r.to.lat},${r.to.lon}&dirflg=${r.by === 'drive' ? 'd' : 'w'}&q=${encodeURIComponent(r.to.name)}`;
+async function startRoute(to, by) {
+  const job = ++routeJob;
+  route = { to, by: by || (route && route.to.k === to.k ? route.by : ''), state: 'loading', from: route && route.to.k === to.k ? route.from : null };
+  drawRoute();
+  let from = route.from || (pos && !me.away ? { lat: pos.lat, lon: pos.lon } : null);
+  if (!from && navigator.geolocation) {      // the page is not following the phone: ask once, for this
+    try { const g = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { timeout: 8000, maximumAge: 120000 })); from = { lat: g.coords.latitude, lon: g.coords.longitude }; } catch { /* said below */ }
+  }
+  if (job !== routeJob) return;
+  if (!from) { route.state = 'nowhere'; return drawRoute(); }
+  route.from = from;
+  if (!route.by) route.by = metersBetween(from, to) < 2400 ? 'walk' : 'drive';      // a walk up to about a mile and a half, a drive beyond
+  drawRoute();
+  let a = null;
+  try { a = await NATIVE.route({ lat: to.lat, lon: to.lon, from: [from.lat, from.lon], by: route.by }); } catch { /* said below */ }
+  if (job !== routeJob) return;
+  if (!a || !Array.isArray(a.line) || a.line.length < 4) { route.state = a && a.error === 'none' ? 'none' : 'failed'; return drawRoute(); }
+  Object.assign(route, { state: 'ok', minutes: a.minutes, meters: a.meters, steps: a.steps || [], notes: a.notes || [], line: a.line });
+  drawRoute(true);
+  announce(`${feedSpan(route.minutes)} ${route.by === 'walk' ? 'on foot' : 'by car'}, ${farText(route.meters)}, to ${to.name}.`);
+}
+function endRoute() {
+  routeJob++; route = null;
+  drawRoute();
+  if (tab === 'map') renderDeck();
+}
+function drawRoute(fit) {            // the bar over the cards, and the line on the map
+  const wrap = $('#deckwrap');
+  if (!wrap) return;
+  let bar = $('#routebar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'routebar'; bar.hidden = true; wrap.prepend(bar); }
+  $('#mapwrap').classList.toggle('routing', !!route);
+  bar.hidden = !route;
+  if (map) {
+    if (!routeLayer) routeLayer = L.layerGroup().addTo(map);
+    routeLayer.clearLayers();
+    if (route && route.state === 'ok') {
+      const coords = [];
+      for (let i = 0; i + 1 < route.line.length; i += 2) coords.push([route.line[i + 1], route.line[i]]);
+      L.geoJSON({ type: 'Feature', properties: { GEOID: `route|${route.to.k}|${route.by}|${route.meters}` }, geometry: { type: 'LineString', coordinates: coords } },
+        { interactive: false, style: { color: '#0a84ff', weight: 6, opacity: 0.92 } }).addTo(routeLayer);
+      if (!meMarker) L.circleMarker([route.from.lat, route.from.lon], { radius: 6, fillColor: '#ffffff', fillOpacity: 1, color: '#0a84ff', weight: 3, interactive: false }).addTo(routeLayer);      // where the way starts, when the blue dot is not on the map
+      if (fit) {                     // the whole way on the part of the map you can see
+        const b = L.latLngBounds(coords.map(([x, y]) => [y, x])), s = map.getSize(), [top, bottom] = cover(), crs = L.CRS.EPSG3857;
+        const nw = crs.latLngToPoint(b.getNorthWest(), 0), se = crs.latLngToPoint(b.getSouthEast(), 0);
+        const w = Math.max(90, s.x - 110), h = Math.max(90, s.y - top - bottom - 80);
+        const z = Math.min(17, Math.log2(Math.min(w / Math.max(1e-7, se.x - nw.x), h / Math.max(1e-7, se.y - nw.y))));
+        const mid = L.point((nw.x + se.x) / 2, (nw.y + se.y) / 2).multiplyBy(2 ** z).add([0, (bottom - top) / 2]);
+        quiet = Date.now() + 1500;
+        map.setView(crs.pointToLatLng(mid, z), z, { animate: true });
+      }
+    }
+  }
+  if (!route) { bar.innerHTML = ''; return; }
+  const r = route, how = r.by === 'drive' ? 'by car' : 'on foot';
+  const line = r.state === 'ok' ? `<b>${esc(feedSpan(r.minutes))} ${how}</b><span>${esc(farText(r.meters))} · to ${esc(r.to.name)}</span>`
+    : r.state === 'loading' ? `<b>Finding the way…</b><span>to ${esc(r.to.name)}</span>`
+    : r.state === 'nowhere' ? `<b>Daylight does not know where you are.</b><span>Turn on location for Daylight to get directions from where you are, or open the trip in Apple Maps.</span>`
+    : r.state === 'none' ? `<b>Apple Maps has no way ${how} from where you are.</b><span>to ${esc(r.to.name)}</span>`
+    : `<b>The directions did not load.</b><span>${navigator.onLine === false ? 'You are offline.' : 'Apple Maps did not answer.'} <button class="near" data-act="route-again">Try again</button></span>`;
+  const pick = (by, label) => `<button class="pill${r.by === by ? ' on' : ''}" data-act="route-by" data-by="${by}" aria-pressed="${r.by === by}">${label}</button>`;
+  bar.innerHTML = `<div class="rtop"><div class="rsay" role="status">${line}</div><button class="rx" data-act="route-end" aria-label="End directions">×</button></div>
+    <div class="rbtns">${r.state === 'nowhere' ? '' : pick('walk', 'Walk') + pick('drive', 'Drive')}${r.state === 'ok' && r.steps.length ? '<button class="near" data-act="route-steps">Steps</button>' : ''}
+      <a class="near" href="${esc(routeLink(r))}" target="_blank" rel="noopener">Apple Maps</a></div>
+    ${r.state === 'ok' && r.steps.length ? routeSteps(r) : ''}`;      // the turns are listed here where the screen is wide; on a narrow one they are behind "Steps"
+}
+const routeSteps = (r) => `<ol class="rsteps">${r.steps.map((s) => `<li><span>${esc(s.text)}</span>${s.meters >= 5 ? `<small>after ${esc(farText(s.meters))}</small>` : ''}</li>`).join('')}</ol>`;
+function routeSheet() {
+  const r = route;
+  if (!r || r.state !== 'ok') return;
+  openSheet(`<h3>${esc(feedSpan(r.minutes))} ${r.by === 'drive' ? 'by car' : 'on foot'} to ${esc(r.to.name)}</h3>
+    <p class="fine">${esc(farText(r.meters))}, from where you are. The way is from Apple Maps.</p>
+    ${r.notes.length ? `<p class="fine">${r.notes.map(esc).join(' ')}</p>` : ''}
+    ${routeSteps(r)}
+    <div class="btns"><a class="primary slim" href="${esc(routeLink(r))}" target="_blank" rel="noopener">Start in Apple Maps</a><button class="ghost" data-act="close-sheet">Back to the map</button></div>
+    <p class="fine" style="margin-top:12px">Daylight shows the way and the turns. For spoken directions as you go, start the trip in Apple Maps.</p>`);
 }
 function eventSheet(id) {
   const e = findEvent(id);
@@ -2711,7 +2794,8 @@ function settingsSheet() {
       <li><b>Weather and earthquakes</b> (Open-Meteo, National Weather Service, USGS): your position rounded to about half a mile, or the place you picked.</li>
       <li><b>Which county you are in</b> (National Weather Service) and <b>nearby places</b> outside Arlington (OpenStreetMap's Overpass servers, run by volunteer groups): your position rounded to about a block.</li>
       <li><b>The map</b> (${NATIVE && NATIVE.map ? 'Apple Maps' : 'OpenStreetMap'}) and <b>county borders</b> (U.S. Census Bureau; you can turn borders off above): the part of the map you are looking at.</li>${NATIVE && NATIVE.place ? `
-      <li><b>Travel time, Look Around and Apple's page for a place</b> (Apple Maps), when you open a place: that place's name and position, and for the travel time your own position.</li>` : ''}
+      <li><b>Travel time, Look Around and Apple's page for a place</b> (Apple Maps), when you open a place: that place's name and position, and for the travel time your own position.</li>
+      <li><b>Directions</b> (Apple Maps), when you ask for them: where you are and where you are going.</li>` : ''}
       <li><b>Place names</b> (OpenStreetMap Nominatim), when you use your location or update the map to a new area: that spot rounded to about half a mile.</li>
       <li><b>Finding a place</b> (Open-Meteo): the county, city or ZIP you typed.</li>
       <li><b>The paper and the guide</b> (the newsrooms named in the paper, Wikidata, USGS, NOAA, FEMA): the county's name or code. The verse comes from bible-api.com.</li>
@@ -2903,6 +2987,18 @@ const ACTIONS = {
     filter = best.g.id; resetSearch(); focus = best; chosen = 'p:' + best.id; chosenAuto = false; tab = 'map'; render(); placeSheet(best.id);
   },
   'apple-show': (el) => { if (NATIVE && NATIVE.placeShow) NATIVE.placeShow(el.dataset.what); },
+  route: (el) => {                    // the iPhone app: the way there, on the map here
+    const p = byId.get(el.dataset.id);
+    if (!p) return;
+    if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); }
+    focus = p; chosen = 'p:' + p.id; chosenAuto = false; tab = 'map'; closeSheet(); render();
+    if (NATIVE) NATIVE.haptic('tick');
+    startRoute({ k: 'p:' + p.id, lat: p.lat, lon: p.lon, name: p.name });
+  },
+  'route-by': (el) => { if (route && route.by !== el.dataset.by) { if (NATIVE) NATIVE.haptic('tick'); startRoute(route.to, el.dataset.by); } },
+  'route-again': () => { if (route) startRoute(route.to, route.by); },
+  'route-steps': () => routeSheet(),
+  'route-end': () => endRoute(),
   'show-on-map': (el) => { const p = byId.get(el.dataset.id); if (!p) return; if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); } focus = p; chosen = 'p:' + p.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
   'show-event': (el) => { const e = findEvent(el.dataset.id); if (!e) return; filter = 'events'; resetSearch(); focus = e; chosen = 'e:' + e.id; chosenAuto = false; tab = 'map'; closeSheet(); render(); },
   'save-place': (el) => { const id = el.dataset.id; if (me.saved[id]) delete me.saved[id]; else { me.saved[id] = 1; if (byId.get(id)) feedLike(byId.get(id).g.id, 2); } save(); placeSheet(id); if (tab === 'map') { renderChips(); drawMarkers(); renderDeck(); } else render(); },
@@ -3047,8 +3143,9 @@ document.addEventListener('change', (ev) => {
 addEventListener('focusout', () => { if (installed || NATIVE) setTimeout(() => scrollTo(0, 0), 60); });      // the keyboard can leave the page nudged out of place
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('keys'); });
 addEventListener('pointerdown', () => document.body.classList.remove('keys'));
-wideQ.addEventListener('change', () => { relayout(); setTimeout(relayout, 350); });
-addEventListener('orientationchange', () => setTimeout(relayout, 350));
+const refitRoute = () => setTimeout(() => { if (route && route.state === 'ok' && tab === 'map') drawRoute(true); }, 700);      // the way stays whole on screen when the screen changes shape
+wideQ.addEventListener('change', () => { relayout(); setTimeout(relayout, 350); refitRoute(); });
+addEventListener('orientationchange', () => { setTimeout(relayout, 350); refitRoute(); });
 if (canHover) $('#deck').addEventListener('mouseover', (e) => {      // with a mouse, pointing at a card points at its pin
   const li = e.target.closest('li[data-k]');
   if (li && wide() && li.dataset.k !== chosen && $('#sheet').hidden) choose(li.dataset.k, false);

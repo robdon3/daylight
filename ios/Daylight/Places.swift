@@ -2,7 +2,7 @@ import CoreLocation
 import MapKit
 import UIKit
 
-/// What Apple Maps knows about a place the page is showing: how long it takes to get there, a street-level view (Look Around), and Apple's own page for it.
+/// What Apple Maps knows about a place the page is showing: how long it takes to get there, the way there, a street-level view (Look Around), and Apple's own page for it.
 /// Asked only when a place's sheet is opened. The place's name and position go to Apple; so does where you are, if the page knows it, for the travel time.
 @MainActor
 final class Places: NSObject {
@@ -39,6 +39,31 @@ final class Places: NSObject {
         answer["look"] = found != nil
         if let match { answer["card"] = match.name ?? name }
         return answer
+    }
+
+    /// The way from one point to another, on foot or by car, from Apple Maps: how long, how far, the turns in words, and the line to draw.
+    /// The page draws the line on the map itself. Spoken turn-by-turn stays with the Maps app.
+    func route(_ ask: [String: Any]) async -> [String: Any] {
+        guard let from = ask["from"] as? [Double], from.count == 2, let lat = ask["lat"] as? Double, let lon = ask["lon"] as? Double else { return ["error": "failed"] }
+        let trip = MKDirections.Request()
+        trip.source = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: from[0], longitude: from[1])))
+        trip.destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
+        trip.transportType = ask["by"] as? String == "drive" ? .automobile : .walking
+        do {
+            guard let way = try await MKDirections(request: trip).calculate().routes.first else { return ["error": "none"] }
+            let count = way.polyline.pointCount
+            var points = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
+            way.polyline.getCoordinates(&points, range: NSRange(location: 0, length: count))
+            let near = { (n: Double) in (n * 100_000).rounded() / 100_000 }      // to about a meter: the line is sent to the page as text
+            return ["minutes": max(1, Int((way.expectedTravelTime / 60).rounded())), "meters": way.distance.rounded(),
+                    "line": points.flatMap { [near($0.latitude), near($0.longitude)] },
+                    "steps": way.steps.filter { !$0.instructions.isEmpty }.map { ["text": $0.instructions, "meters": $0.distance.rounded()] as [String: Any] },
+                    "notes": way.advisoryNotices]
+        } catch let error as MKError where error.code == .directionsNotFound || (error.code == .serverFailure && error.userInfo["MKDirectionsErrorCode"] != nil) {
+            return ["error": "none"]      // Apple answered, and there is no way: across water, or too far from a road. It says so as a server failure that carries a directions code.
+        } catch {
+            return ["error": "failed"]
+        }
     }
 
     /// Apple's entry for this place, if it has one: the nearest point of interest within a short walk whose name shares a word with ours.

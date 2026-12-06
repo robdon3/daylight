@@ -275,6 +275,7 @@ extension MapLayer: MKMapViewDelegate {
         line.lineWidth = style.width
         line.lineDashPattern = style.dash.isEmpty ? nil : style.dash
         line.lineJoin = .round
+        line.lineCap = .round
         return line
     }
 }

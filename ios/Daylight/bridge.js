@@ -59,6 +59,7 @@
     map: (what, more) => ask('map', { ...(more || {}), what }),                        // Apple's map behind the page: web/map.js is the only caller
     mapHooks: null,                                                                    // set by web/map.js: the app calls moved(), tapped() and control() on it
     place: (p) => ask('place', p),                                                     // { name, lat, lon, from }: resolves { minutes, by, look, card } from Apple Maps
+    route: (r) => ask('route', r),                                                     // { lat, lon, from: [lat, lon], by: 'walk' | 'drive' }: resolves { minutes, meters, line: [lat, lon, …], steps: [{ text, meters }], notes } or { error }
     placeShow: (what) => { ask('placeshow', { what }).catch(() => {}); },              // 'look' (Look Around) or 'card' (Apple's page for the place), for the place last asked about
     sky: (s) => { ask('sky', s).catch(() => {}); },                                    // { band, up, toRise, toSet, grey, lat, lon, name }: the sky the app draws behind the header
     spotlight: (s) => { ask('spotlight', s).catch(() => {}); },                        // { items, keep }: saved places and plans, for iPhone search

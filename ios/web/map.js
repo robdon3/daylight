@@ -26,10 +26,10 @@
       return { k: n.kind || 'event', a, o: b, t: n.text || '', n: n.name || '', c: n.color || '', m: !!n.mine, e: !!n.event, l: !!n.low };
     }
   }
-  class Line {                         // a county's outline
+  class Line {                         // a county's outline, or a route
     constructor(feature, o) {
       const g = feature.geometry || feature, s = (o && o.style) || {};
-      const polys = g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : [];
+      const polys = g.type === 'MultiPolygon' ? g.coordinates : g.type === 'Polygon' ? [g.coordinates] : g.type === 'LineString' ? [[g.coordinates]] : [];      // a line is the way to a place
       this.rings = polys.flat().map((ring) => ring.flatMap(([x, y]) => [round(y), round(x)]));
       this.style = { c: s.color || '#7a4f00', w: s.weight || 2, p: s.opacity == null ? 1 : s.opacity, d: s.dashArray ? String(s.dashArray).split(/[ ,]+/).map(Number) : [] };
       this.id = `${(feature.properties && feature.properties.GEOID) || ''}|${JSON.stringify(this.style)}|${this.rings.length}|${this.rings.reduce((n, r) => n + r.length, 0)}`;
@@ -94,7 +94,7 @@
     // a touch anywhere else over the map goes to Apple's map.
     frame() {
       const shown = seen(this.el) && this.el.clientWidth > 0, [x, y, w, h] = box(this.el);
-      const covers = shown ? ['#search', '#chips', '#deck', '#deckhead', '#sheet'].map($).filter(seen).map(box) : [];
+      const covers = shown ? ['#search', '#chips', '#deck', '#deckhead', '#routebar', '#sheet'].map($).filter(seen).map(box) : [];
       const blocked = seen($('#backdrop'));
       const controls = [];
       if (shown && !blocked) {
@@ -104,7 +104,7 @@
         if (there(loc)) controls.push({ id: 'locate', title: loc.getAttribute('aria-label') || '', box: box(loc) });
       }
       const top = seen($('#maptop')) && getComputedStyle($('#maptop')).position === 'absolute' ? Math.max(0, $('#maptop').getBoundingClientRect().bottom - y) : 0;
-      const deck = seen($('#deck')) && getComputedStyle($('#deckwrap')).position === 'absolute' ? $('#deckwrap').getBoundingClientRect() : null;
+      const deck = seen($('#deckwrap')) && getComputedStyle($('#deckwrap')).position === 'absolute' ? $('#deckwrap').getBoundingClientRect() : null;
       const bottom = deck ? Math.max(0, y + h - deck.top - 16) : 0;
       const state = { shown, x, y, w, h, covers, blocked, controls, top: Math.round(top), bottom: Math.round(bottom) };
       const key = JSON.stringify(state);

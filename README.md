@@ -103,7 +103,7 @@ blur until it is removed and added again (which also clears what that install ha
 Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10:30` fakes the clock for testing.
 
 `ios/` is an Xcode project that builds the same app for the iPhone: the web app is copied into it at build time and a
-Swift shell gives it Apple Maps in place of the web map, the iPhone's own tab bar, location prompt, share sheet,
+Swift shell gives it Apple Maps in place of the web map, directions drawn on that map, the iPhone's own tab bar, location prompt, share sheet,
 calendar and reminders, a place in iPhone search, Siri and Shortcuts, Home Screen and Lock Screen widgets, a summary
 of the paper written on the phone by Apple Intelligence, the Home Screen's quick actions, and lets it open with no
 network. [docs/ios-app.md](docs/ios-app.md) says how to run it and what is left before the App Store.
@@ -124,6 +124,7 @@ To show anything, the app asks other services for data. Each one sees the phone'
 | Nearby places, outside Arlington | Overpass servers for OpenStreetMap (four volunteer-run mirrors) | Your position rounded to about a block |
 | Map tiles | OpenStreetMap on the website, Apple Maps in the iPhone app | The map squares you look at |
 | Travel time, Look Around and Apple's page for a place, in the iPhone app when you open a place | Apple Maps | That place's name and position, and for the travel time your own position |
+| Directions, in the iPhone app when you ask for them | Apple Maps | Where you are and where you are going |
 | County borders (can be turned off in Settings) | U.S. Census Bureau's boundary service | The edges of the map view |
 | Place names, when you use your location or update the map to a new area | OpenStreetMap Nominatim | That spot rounded to about half a mile |
 | Finding a place | Open-Meteo geocoding | The county, city or ZIP you typed |
