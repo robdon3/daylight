@@ -65,7 +65,7 @@ const LIVE_RULES = [
 const NAMELESS = { playground: 'Playground', dogpark: 'Dog park', toilets: 'Public toilets', water: 'Drinking fountain', charging: 'EV charging' };
 
 // ------------------------------------------------------------------ small helpers
-const K_ME = 'daylight.me', K_OLD = 'daylight.state', K_WEATHER = 'daylight.weather', K_LIVE = 'daylight.live', K_PAPER = 'daylight.paper';
+const K_ME = 'daylight.me', K_OLD = 'daylight.state', K_WEATHER = 'daylight.weather', K_LIVE = 'daylight.live', K_PAPER = 'daylight.paper', K_BRIEF = 'daylight.brief';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
@@ -641,6 +641,41 @@ function linkRow(i) {
     <a class="main" href="${esc(i.u)}"${tel ? '' : ' target="_blank" rel="noopener"'} style="text-decoration:none"><b>${esc(i.t)}</b>${i.d ? `<small style="white-space:normal">${esc(i.d)}</small>` : ''}</a>
     ${i.near && places.some((p) => p.kind === i.near) ? `<button class="near" data-act="nearest" data-kind="${esc(i.near)}">Nearest</button>` : '<span class="go">›</span>'}</div></li>`;
 }
+// Companies listed on the New York Stock Exchange or Nasdaq whose headquarters is in this county (data/companies.json, built by tools/build_companies.py).
+// Only the iPhone app shows them: each one opens in Apple's Stocks app.
+let companies = null, companiesJob = null;
+function loadCompanies() {
+  if (!NATIVE || companies || companiesJob) return;
+  companiesJob = fetchJSON('data/companies.json', {}, 15000).then((j) => { companies = j && j.counties ? j : { counties: {} }; }, () => { companies = { counties: {} }; })
+    .then(() => { companiesJob = null; if (companiesHere().length) { nativeDay(); if (tab === 'guide' && $('#sheet').hidden) render(); } });
+}
+const companiesHere = () => { const f = me.county ? me.county.fips : pack ? pack.fips : ''; return (companies && f && companies.counties[f]) || []; };
+const stockRow = ([t, n]) => linkRow({ t: n, d: t, u: `https://stocks.apple.com/symbol/${encodeURIComponent(t)}` });
+// The stories in today's paper that name a place on the map, each with that place. A name counts when it is at least two words and ten letters,
+// is spelled in the story exactly as on the map, and belongs to one place only (a chain with several branches says nothing about which).
+function storyPlaces() {
+  if (!paper || paper.key !== paperKey() || !places.length) return [];
+  const key = `${paper.at}|${places.length}|${loadedFor}`;
+  if (storyPlaces.key === key) return storyPlaces.hits;
+  const names = new Map();
+  for (const p of places) {
+    if (p.name.length < 10 || !/\S\s+\S/.test(p.name)) continue;
+    const had = names.get(p.name);      // the same name twice at one spot (a grocery and its pharmacy) is one place; at two spots it is a chain
+    if (had === undefined) names.set(p.name, p); else if (had && (Math.abs(had.lat - p.lat) > 0.003 || Math.abs(had.lon - p.lon) > 0.004)) names.set(p.name, null);
+  }
+  const hits = [], letter = /[A-Za-z0-9]/;
+  for (const x of paper.posts) {
+    const text = `${x.t} ${x.x || ''}`.replace(/[’‘]/g, "'");
+    for (const [name, p] of names) {
+      if (!p) continue;
+      const at = text.indexOf(name.replace(/[’‘]/g, "'"));
+      if (at < 0 || letter.test(text[at - 1] || '') || letter.test(text[at + name.length] || '')) continue;
+      hits.push({ x, p });
+    }
+  }
+  storyPlaces.key = key; storyPlaces.hits = hits;
+  return hits;
+}
 function viewGuide() {
   const today = allEvents().filter((e) => inRange(e, rangeOf('today'))).slice(0, 3);
   const quick = QUICK.filter(([k]) => places.some((p) => p.kind === k)).map(([k, label]) =>
@@ -658,12 +693,16 @@ function viewGuide() {
   const g = guide || countyGuide();
   const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
   const hand = handoffs();
+  if (NATIVE && !companies) loadCompanies();
+  const cos = NATIVE ? companiesHere() : [];
+  const stocks = cos.length ? `<h2 class="sec">Listed companies based here${cos.length > 5 ? ` <span role="button" tabindex="0" aria-label="All ${cos.length} companies" data-act="companies" style="cursor:pointer">all ${cos.length} ›</span>` : ''}</h2>
+    <ul class="rows">${cos.slice(0, 5).map(stockRow).join('')}</ul><p class="fine" style="margin:6px 2px 0">Each opens in Apple’s Stocks. The headquarters are as Wikipedia and Wikidata list them.</p>` : '';
   const more = hand.length ? `<h2 class="sec lead">Other services</h2><p class="fine" style="margin:-4px 2px 2px">These links open other sites, most with ${esc(cityName())} already filled in. Daylight is not affiliated with them.</p>${hand.map(block).join('')}` : '';
   const waiting = !pack && !browse ? packFor(origin()) : null;      // this place has its own guide, and it has not arrived
   const abroad = !me.county && me.outside === placeKey(origin()) ? '<p class="empty">Daylight covers United States counties. The map and the weather work here; the guide, the paper and the calendars do not.</p>' : '';
   const foot = waiting ? (loadState === 'failed' ? `<p class="fine" style="margin-top:18px">The ${esc(waiting.name)} guide did not load. <button class="near" data-act="refresh">Try again</button></p>` : '')
     : `<p class="fine" style="margin-top:18px">${g.auto ? `${esc(g.name)} has not set up its own guide here yet. ${g.listed ? 'The local listings come from Wikidata, a public directory anyone can correct; the rest are national services.' : 'This one is built from national services.'}` : `Links go to the official pages of ${esc(g.name)} and the organizations named.`} Daylight is not affiliated with any of them.</p>`;
-  return `${abroad}<h2 class="sec">Right now</h2>${nowCard}${next}${abroad ? '' : g.sections.map(block).join('') + more + foot}`;
+  return `${abroad}<h2 class="sec">Right now</h2>${nowCard}${next}${abroad ? '' : g.sections.map(block).join('') + stocks + more + foot}`;
 }
 function viewMine() {
   const upcoming = allEvents().filter((e) => planFor(e.id) && e.E > now());
@@ -710,6 +749,7 @@ function draw() {
   renderSky();
   markTabs();
   nativeIndex();
+  nativeDay();
   const onMap = !ob && tab === 'map';
   $('#mapwrap').hidden = !onMap;
   $('#view').hidden = onMap;
@@ -720,6 +760,7 @@ function draw() {
   $('#view').innerHTML = `<div class="page page-${tab}">${tab === 'paper' ? '' : `<h1 class="sr">${TAB_NAME[tab]}</h1>`}${tab === 'paper' ? viewPaper() : tab === 'events' ? viewEvents() : tab === 'guide' ? viewGuide() : viewMine()}</div>`;
   $('#view').dataset.tab = tab;
   $('#view').scrollTop = keep;
+  if (tab === 'paper') showBrief();
 }
 
 // ------------------------------------------------------------------ anywhere in America
@@ -1190,7 +1231,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 41;
+const APP_V = 42;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1311,6 +1352,50 @@ function nativeIndex() {
     const key = JSON.stringify([items, keep]);
     if (key !== nativeIndex.last) { nativeIndex.last = key; NATIVE.spotlight({ items, keep }); }
   }, 1500);
+}
+// The iPhone app keeps a copy of the day (where Daylight is set, the weather, what is on, the headlines, your saved places), so that
+// Siri, Shortcuts, the widgets and Apple Intelligence can answer from it without the page. The copy stays on the phone.
+function nativeDay(atOnce) {
+  if (!NATIVE || !NATIVE.day || !me.town || loadState !== 'ready') return;      // not before the county's places and calendars are in: an empty copy would say nothing is on
+  clearTimeout(nativeDay.timer);
+  const send = () => {
+    const o = origin(), t = now(), p = paper && paper.key === paperKey() ? paper : null, c = me.county, n = (p && p.nums) || {};
+    const d = {
+      place: { name: pack ? pack.name : me.town.name, county: c ? c.name : '', st: c ? c.st : pack ? pack.st : '', fips: c ? c.fips : pack ? pack.fips : '', lat: +o.lat.toFixed(3), lon: +o.lon.toFixed(3) },
+      wx: wx ? { temp: wx.temp, text: wx.text, hi: n.hi == null ? null : n.hi, lo: n.lo == null ? null : n.lo, rain: n.rain == null ? null : n.rain, forecast: p && p.nws && p.nws.periods[0] ? `${p.nws.periods[0].name}: ${p.nws.periods[0].text}` : '' } : null,
+      alerts: p && p.nws ? p.nws.alerts.map((a) => ({ event: a.event, headline: a.headline || '' })) : [],
+      events: allEvents().filter((e) => !e.off && e.E > t && e.S < addDays(startOfDay(t), 9)).slice(0, 300).map((e) => ({ id: e.id, t: e.t, s: e.S.getTime(), e: e.E.getTime(), ad: !!e.ad, v: e.v || '', mine: !!e.mine })),
+      stories: p ? [...p.posts].sort((a, b) => b.at - a.at).slice(0, 12).map((x) => ({ t: x.t, x: (x.x || '').slice(0, 240), u: x.u, src: x.src || '', at: x.at })) : [],
+      companies: companiesHere().slice(0, 40).map(([t, n]) => ({ t, n })),
+      saved: places.filter((x) => me.saved[x.id]).slice(0, 80).map((x) => ({ id: x.id, name: x.name, kind: KIND[x.kind] || '', addr: x.addr || '', lat: x.lat, lon: x.lon })),
+    };
+    const key = JSON.stringify(d);
+    if (key !== nativeDay.last) { nativeDay.last = key; NATIVE.day({ at: Date.now(), ...d }); }
+  };
+  if (atOnce) send(); else nativeDay.timer = setTimeout(send, 1200);
+}
+// The iPhone app can put a few sentences on the day at the top of the paper. They are written on the phone, by the language model that is
+// part of Apple Intelligence, from the weather, events and stories the paper already has. Nothing is sent anywhere. Where the phone has
+// no such model, or it is turned off (or you turn this off in Settings), the paper is as it always was.
+let mindState = '';
+if (NATIVE && NATIVE.mind) NATIVE.mind().then((m) => { mindState = (m && m.state) || ''; }).catch(() => {});
+const briefKey = () => (paper && paper.key === paperKey() ? `${paper.key}|${paper.posts.length ? [...paper.posts].sort((a, b) => b.at - a.at)[0].u : ''}|${paper.nws ? paper.nws.alerts.map((a) => a.event).join() : ''}|${now().getHours() >> 2}` : '');
+function showBrief() {
+  const el = $('#inbrief'), key = briefKey();
+  if (!el || !key || !NATIVE || !NATIVE.brief) return;
+  const put = (text) => { const box = $('#inbrief'); if (!box || briefKey() !== key) return; box.innerHTML = `<h2>IN BRIEF</h2><p>${esc(text)}</p><p class="src">Written on this iPhone by Apple Intelligence from the items below. It can be wrong.</p>`; box.hidden = false; };
+  const had = readJSON(K_BRIEF);
+  if (had && had.key === key) { put(had.text); return; }
+  if (showBrief.job === key) return;
+  showBrief.job = key;
+  nativeDay(true);                 // the app writes from its copy of the day: make sure it has this one
+  NATIVE.brief().then((r) => { if (r && r.text) { writeJSON(K_BRIEF, { key, text: r.text }); put(r.text); } }).catch(() => {}).finally(() => { if (showBrief.job === key) showBrief.job = ''; });
+}
+// The iPhone app is told which place or event is open, so that "this" means it when Siri is asked something while it is on screen.
+function nativeShowing(s) {
+  if (!NATIVE || !NATIVE.showing) return;
+  const key = JSON.stringify(s || null);
+  if (key !== nativeShowing.last) { nativeShowing.last = key; NATIVE.showing(s || {}); }
 }
 function openFound(k, tries) {       // a saved place or a plan tapped in iPhone search: open it once its county has loaded
   const id = k.slice(2), there = k[0] === 'e' ? findEvent(id) : byId.get(id);
@@ -1510,7 +1595,7 @@ function printPaper(force) {       // gather everything at once; a source that f
       paperNone = '';
       paper = { key, at: Date.now(), posts: got, scope: cfg.auto ? autoScope : 'local', missing: cfg.news.filter((s, i) => !posts[i]).map((s) => s.name), nws, nums, aqi, river, tide, verse, fema, quakes };
       writeJSON(K_PAPER, paper);
-    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if (tab === 'paper' && $('#sheet').hidden && (paper !== was || paperNone === key)) render(); else { markTabs(); renderSky(); } });      // nothing new: the page stays as it is, or it would ask again without end
+    }).finally(() => { paperJob = null; if (key !== paperKey()) { printPaper(); return; } if (tab === 'paper' && $('#sheet').hidden && (paper !== was || paperNone === key)) render(); else { markTabs(); renderSky(); nativeDay(); } });      // nothing new: the page stays as it is, or it would ask again without end
   return paperJob;
 }
 function moonText(d) {
@@ -1592,8 +1677,11 @@ function viewPaper() {
   const noNews = !p.posts.length ? `<p>${cfg.news && cfg.news.length ? 'The newsrooms could not be reached just now. The rest of the page is current.' : `No newsroom is listed for ${esc(hereName())}, so this edition carries the weather, the numbers and your own plans.`}
     <a class="ev" href="${esc(headlines)}" target="_blank" rel="noopener">Search today's headlines</a>${me.county && me.county.site ? ` · <a class="ev" href="${esc(me.county.site)}" target="_blank" rel="noopener">official county site</a>` : ''}</p>` : '';
   const fema = p.fema && p.fema.length ? sec('DISASTER DECLARATIONS · PAST YEAR', p.fema.map((d) => `<p><b>${esc(d.type)}.</b> ${esc(d.title)}, declared ${esc(new Date(d.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}. <span class="src">FEMA</span></p>`).join('')) : '';
+  const named = storyPlaces().filter((h, i, all) => all.findIndex((o) => o.p === h.p) === i).slice(0, 6);
+  const onMap = named.length ? sec('PLACES IN THE NEWS', named.map((h) => `<p><span class="ev" role="button" tabindex="0" data-act="place" data-id="${esc(h.p.id)}"><b>${esc(h.p.name)}.</b></span> ${esc(h.x.t)} <span class="src">${esc(h.x.src)}</span></p>`).join('')) : '';
   const verse = p.verse ? sec(`VERSE · ${p.verse.ref.toUpperCase()}`, `<p class="verse">“${esc(p.verse.text)}”</p><p class="src">World English Bible</p>`) : '';
   return `<article class="paper">${mast}${status}
+    ${NATIVE && NATIVE.brief && me.brief !== false ? '<section id="inbrief" hidden></section>' : ''}
     ${sec(`LOCAL WEATHER · ${dayName}`, weather)}
     ${lead ? sec('LEAD', item(lead, true)) : sec('LEAD', noNews)}
     ${sec(`NEWS · ${(pack ? pack.name.replace(/ County$/, '') : p.scope === 'region' ? 'THE REGION' : p.scope === 'state' && me.county ? me.county.state : hereName().replace(/ County$/, '')).toUpperCase()}`, rest.map((x) => item(x)).join(''))}
@@ -1607,6 +1695,7 @@ function viewPaper() {
     ${sec('SCHOOLS', list('schools'))}
     ${sec('LIBRARY', list('library'))}
     ${sec('AROUND TOWN', list('features'))}
+    ${onMap}
     ${verse}
     <footer class="colophon">${p.missing && p.missing.length ? `Not reached this time: ${esc(p.missing.join(', '))}. ` : ''}Updated ${esc(clock(new Date(p.at)))}. Each item comes from the source named beside it. Tap one to read it there.
       <button class="ghost" data-act="paper-refresh">Fetch the latest</button></footer>
@@ -2104,12 +2193,14 @@ function openSheet(html) {
   sh.setAttribute('aria-modal', String(modal)); $('#app').inert = modal;
   if (!(inside && refocus(sh, inside)) && title) title.focus({ preventScroll: true });
   nativeChrome();
+  nativeShowing(null);      // placeSheet and eventSheet say what theirs is, after this
 }
 function closeSheet() {
   const was = !$('#sheet').hidden;
   $('#sheet').hidden = true; $('#backdrop').hidden = true; $('#app').inert = false;
   if (was) { refocus(document.body, sheetFrom); sheetFrom = null; }      // back to what opened it
   nativeChrome();
+  nativeShowing(null);
 }
 function toast(msg) {
   announce(msg);
@@ -2121,7 +2212,7 @@ function toast(msg) {
 function placeSheet(id) {
   const p = byId.get(id);
   if (!p) return;
-  const here = eventsAt(p).slice(0, 5);
+  const here = eventsAt(p).slice(0, 5), inNews = storyPlaces().filter((h) => h.p === p).map((h) => h.x).slice(0, 4);
   const web = p.web ? `<a class="ghost" href="${esc(p.web)}" target="_blank" rel="noopener">Website</a>` : '';
   const call = p.phone ? `<a class="ghost" href="tel:${esc(p.phone.replace(/[^+\d]/g, ''))}">Call</a>` : '';
   openSheet(`<div class="sh-kind" style="--c:${p.g.color}">${esc(KIND[p.kind])} · ${esc(p.g.title)}</div>
@@ -2141,11 +2232,13 @@ function placeSheet(id) {
     ${p.kind === 'bikeshare' && paperCfg && paperCfg.bikeshare ? `<div class="livebox" id="livebox" data-id="${esc(id)}">Checking the dock…</div>` : ''}
     ${NATIVE && NATIVE.place ? `<div class="applebox" id="applebox" data-id="${esc(id)}" hidden></div>` : ''}
     ${here.length ? `<h4>Happening here</h4><ul class="rows">${here.map(eventRow).join('')}</ul>` : ''}
+    ${inNews.length ? `<h4>In the paper</h4><ul class="rows">${inNews.map((x) => linkRow({ t: x.t, d: `${x.src} · ${stamp(x.at)}`, u: x.u })).join('')}</ul>` : ''}
     <h4>My note</h4>
     <textarea class="field" id="pnote" data-id="${esc(id)}" maxlength="2000" aria-label="My note about this place" placeholder="Who you met, what to remember, when to come back.">${esc(me.notes[id] || '')}</textarea>
     <p class="fine" style="margin-top:12px">Place details come from OpenStreetMap and can be out of date.</p>`);
   if ($('#livebox')) showBikes(p);
   if ($('#applebox')) showApple(p);
+  nativeShowing({ kind: 'place', id, title: p.name, sub: KIND[p.kind] || '', addr: p.addr || '', lat: p.lat, lon: p.lon });
 }
 // The iPhone app asks Apple Maps about a place when its sheet opens: how long it takes to get there from where you are,
 // whether there is a street-level view of it, and whether Apple has its own page for it. Nothing is asked until then.
@@ -2185,6 +2278,7 @@ function eventSheet(id) {
       ${e.mine ? `<button class="ghost danger" data-act="drop-plan" data-id="${esc(id)}">Delete</button>` : ''}
     </div>
     ${src ? `<p class="fine">From the ${esc(src.name)} calendar. Check their page before you go: times change.</p>` : ''}`);
+  nativeShowing({ kind: 'event', id, title: e.t, sub: whenText(e) });
 }
 function venueSheet(evs) {
   openSheet(`<h3>${esc(evs[0].v || 'Here')}</h3><ul class="rows">${evs.slice(0, 40).map(eventRow).join('')}</ul>`);
@@ -2247,7 +2341,9 @@ function settingsSheet() {
     <label class="toggle"><span>County borders on the map<br><span class="fine">Outlines from the Census Bureau, read for the area in view.</span></span>
       <input type="checkbox" id="useborders" ${me.borders === false ? '' : 'checked'}></label>
     <label class="toggle"><span>Verse of the day in the paper<br><span class="fine">A passage from Proverbs, World English Bible.</span></span>
-      <input type="checkbox" id="useverse" ${me.verse === false ? '' : 'checked'}></label>
+      <input type="checkbox" id="useverse" ${me.verse === false ? '' : 'checked'}></label>${NATIVE && NATIVE.brief && mindState === 'ready' ? `
+    <label class="toggle"><span>Summary at the top of the paper<br><span class="fine">A few sentences written on this iPhone by Apple Intelligence. Nothing is sent anywhere.</span></span>
+      <input type="checkbox" id="usebrief" ${me.brief === false ? '' : 'checked'}></label>` : ''}
     <h4>Place</h4>
     <p class="fine">Showing ${esc(hereName())}${me.county && !pack ? `, ${esc(me.county.state)}` : ''}${me.away ? '. You picked it, so it stays put until you tap the locate button.' : '.'}</p>
     <button class="ghost" data-act="where">Change place</button>
@@ -2271,12 +2367,14 @@ function settingsSheet() {
       <li><b>Finding a place</b> (Open-Meteo): the county, city or ZIP you typed.</li>
       <li><b>The paper and the guide</b> (the newsrooms named in the paper, Wikidata, USGS, NOAA, FEMA): the county's name or code. The verse comes from bible-api.com.</li>
       <li><b>Bikeshare docks</b> (Lyft's public feed), when you open one. ${NATIVE ? `</li>
-      <li><b>County listings and calendars</b> (the Daylight website, hosted by GitHub): the code of the county you open.` : `<b>The map software</b> itself loads from unpkg.com.`}</li>
+      <li><b>County listings and calendars</b> (the Daylight website, hosted by GitHub): the code of the county you open.` : `<b>The map software</b> itself loads from unpkg.com.`}</li>${NATIVE && NATIVE.day ? `
+      <li><b>Siri, Shortcuts, the widgets and the summary in the paper</b>: nothing is sent. Daylight keeps a copy of the day on this iPhone (the weather, events, headlines and your saved places) for them to read. The summary and the answers to questions are written on this iPhone by Apple Intelligence, where the iPhone has it.</li>
+      <li><b>Listed companies</b> (the Daylight website): one list for the whole country, the same for everyone. Tapping a company opens Apple's Stocks with its ticker symbol.</li>` : ''}
     </ul>
     <h4>Sources</h4>
     <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}.${NATIVE && NATIVE.map ? ' The map, travel times and Look Around: Apple Maps.' : ''} Weather: Open-Meteo and the National Weather Service.
       County borders and the list of counties: U.S. Census Bureau. Rivers and earthquakes: USGS. Tides: NOAA. Disaster declarations: FEMA. County facts and local listings: Wikidata.
-      Events: the calendars named on the Happening tab. News: the outlets named under each item. Verse: World English Bible, from bible-api.com.</p>`);
+      Events: the calendars named on the Happening tab. News: the outlets named under each item. Verse: World English Bible, from bible-api.com.${NATIVE && NATIVE.day ? ' Listed companies and their headquarters: Wikipedia, Wikidata and the Nasdaq Trader symbol directory.' : ''}</p>`);
   showStorage();
 }
 
@@ -2404,6 +2502,8 @@ const ACTIONS = {
     chosen = 'p:' + id; chosenAuto = false; renderChips(); drawMarkers(); renderDeck();
   },
   place: (el) => placeSheet(el.dataset.id),
+  companies: () => { const cos = companiesHere(); if (cos.length) openSheet(`<h3>Listed companies based in ${esc(hereName())}</h3><ul class="rows">${cos.map(stockRow).join('')}</ul>
+    <p class="fine" style="margin-top:12px">Companies on the New York Stock Exchange or Nasdaq${companies.at ? `, as of ${esc(companies.at)}` : ''}. Each opens in Apple’s Stocks. Headquarters: Wikipedia’s S&amp;P index lists and Wikidata, which anyone can correct. Listings: Nasdaq Trader.</p>`); },
   event: (el) => eventSheet(el.dataset.id),
   range: (el) => { range = el.dataset.k; eshow = 80; render(); },
   ecat: (el) => { ecat = el.dataset.k; eshow = 80; render(); },
@@ -2514,6 +2614,7 @@ document.addEventListener('change', (ev) => {
   if (ev.target.id === 'hideshut') { hideShut = ev.target.checked; renderChips(); drawMarkers(); renderDeck(); filterSheet(); $('#hideshut').focus(); return; }
   if (ev.target.id === 'usezoom') { me.zoomBtns = ev.target.checked; save(); setZoomButtons(); return; }
   if (ev.target.id === 'useborders') { me.borders = ev.target.checked; save(); borderBox = null; loadBorders(); return; }
+  if (ev.target.id === 'usebrief') { me.brief = ev.target.checked; save(); if (tab === 'paper') render(); return; }
   if (ev.target.id === 'useverse') { me.verse = ev.target.checked; save(); paper = null; dropKey(K_PAPER); return; }
   if (ev.target.id !== 'uselocation') return;
   me.useLocation = ev.target.checked; save();
@@ -2632,6 +2733,7 @@ if (NATIVE) {
       if (o.tab !== tab) ACTIONS.tab({ dataset: { tab: o.tab }, quiet: true });
       else if (tab !== 'map' && !o.stay) $('#view').scrollTo({ top: 0, behavior: glide() });
     }
-    if (typeof o.open === 'string' && /^[pe]:/.test(o.open) && me.town) openFound(o.open, 16);      // tapped in iPhone search
+    if (typeof o.open === 'string' && /^[pe]:/.test(o.open) && me.town) openFound(o.open, 16);      // tapped in iPhone search, or asked for through Siri
+    if (typeof o.link === 'string' && /^https:\/\//.test(o.link)) NATIVE.open(o.link);              // a story from the paper, asked for through Siri or Shortcuts
   });
 }

@@ -37,6 +37,10 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>io.github.robdon3.daylight.viewing</string>
+	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Daylight uses your location to find your county and show the places, events and weather around you.</string>
 	<key>UIApplicationShortcutItems</key>

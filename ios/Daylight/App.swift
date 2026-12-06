@@ -21,6 +21,18 @@ enum App {
         parts.percentEncodedFragment = given.percentEncodedFragment
         return parts.url
     }
+
+    /// What a widget's link asks for: daylight://tab/paper is a section, daylight://event/<id> is an event.
+    /// These are handed to the page as it stands, so a tap on a widget does not reload it.
+    static func ask(for link: URL) -> [String: Any]? {
+        guard link.scheme == linkScheme, let what = link.host else { return nil }
+        let rest = link.pathComponents.dropFirst().joined(separator: "/")
+        switch what {
+        case "tab" where !rest.isEmpty: return ["tab": rest, "stay": true]
+        case "event" where !rest.isEmpty: return ["open": "e:\(rest)"]
+        default: return nil
+        }
+    }
 }
 
 struct BridgeError: Error {
@@ -43,8 +55,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         // Opened from the Home Screen menu on the icon: start at that section.
-        let tab = options.shortcutItem.flatMap(Self.tab)
-        let web = WebViewController(start: options.urlContexts.first.flatMap { App.page(for: $0.url) } ?? tab.flatMap { URL(string: "?tab=\($0)", relativeTo: App.home)?.absoluteURL })
+        let link = options.urlContexts.first?.url, asked = link.flatMap(App.ask)      // opened from a widget
+        let tab = options.shortcutItem.flatMap(Self.tab) ?? asked?["tab"] as? String
+        let web = WebViewController(start: (asked == nil ? link.flatMap(App.page) : nil) ?? tab.flatMap { URL(string: "?tab=\($0)", relativeTo: App.home)?.absoluteURL })
         Reminders.shared.onOpen = { [weak web] id in web?.deliver(["event": id]) }
         window.backgroundColor = UIColor(named: "NightSky")
         window.tintColor = UIColor(named: "AccentColor")
@@ -53,6 +66,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         Router.web = web
         if let found = options.userActivities.compactMap(Spotlight.tapped).first { Router.send(["open": found]) }      // opened from iPhone search
+        if let asked, asked["open"] != nil { Router.send(asked) }
     }
 
     /// The Home Screen menu on the icon (Info.plist, UIApplicationShortcutItems): "tab.map" is the Explore section, and so on.
@@ -72,7 +86,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-        guard let page = URLContexts.first.flatMap({ App.page(for: $0.url) }) else { return }
+        guard let link = URLContexts.first?.url else { return }
+        if let asked = App.ask(for: link) { Router.send(asked); return }
+        guard let page = App.page(for: link) else { return }
         (window?.rootViewController as? WebViewController)?.open(page)
     }
 }

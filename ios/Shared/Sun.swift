@@ -2,7 +2,7 @@ import Foundation
 
 /// When the sun rises and sets at a place, for the answers Daylight gives outside the app (Siri and Shortcuts).
 /// The same arithmetic as sunTimes() in app.js (the NOAA equations), so that the two give the same minute.
-enum Sun {
+nonisolated enum Sun {
     /// Sunrise and sunset on the day of `day` at this place; nil where the sun does not rise or does not set that day.
     static func times(lat: Double, lon: Double, on day: Date) -> (rise: Date, set: Date)? {
         let calendar = Calendar.current, parts = calendar.dateComponents([.year, .month, .day], from: day)

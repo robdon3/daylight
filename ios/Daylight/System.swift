@@ -102,9 +102,10 @@ struct LightLeft: AppIntent {
     static let title: LocalizedStringResource = "Daylight Left"
     static let description = IntentDescription("Says how much daylight is left today in the place Daylight is set to, and when the sun sets.")
 
-    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> & ShowsSnippetView {
         let words = await MainActor.run { Self.answer(at: Date()) }
-        return .result(value: words, dialog: IntentDialog(stringLiteral: words))
+        // spoken in full; in Shortcuts and iPhone search, where nothing is spoken, the card says it
+        return .result(value: words, dialog: IntentDialog(full: "\(words)", supporting: "Daylight left."), view: Card(title: "Daylight left", rows: [Card.Row(symbol: "sun.max", text: words)]))
     }
 
     /// Worked out on the phone from where Daylight was last set. Nothing is fetched.
@@ -123,12 +124,5 @@ struct LightLeft: AppIntent {
         }
         let tomorrow = Sun.times(lat: lat, lon: lon, on: now.addingTimeInterval(86400))
         return "The sun is down\(place)." + (tomorrow.map { " It rises at \(clock($0.rise))." } ?? "")
-    }
-}
-
-struct DaylightShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: LightLeft(), phrases: ["How much \(.applicationName) is left", "\(.applicationName) left today"], shortTitle: "Daylight Left", systemImageName: "sun.horizon")
-        AppShortcut(intent: OpenSection(), phrases: ["Open \(\.$section) in \(.applicationName)"], shortTitle: "Open a Section", systemImageName: "square.grid.2x2")
     }
 }

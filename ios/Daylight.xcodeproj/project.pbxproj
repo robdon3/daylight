@@ -6,7 +6,39 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		DA1A0000000000000000003A /* DaylightWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DA1A00000000000000000030 /* DaylightWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DA1A0000000000000000003C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DA1A00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DA1A00000000000000000032;
+			remoteInfo = DaylightWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		DA1A00000000000000000039 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DA1A0000000000000000003A /* DaylightWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		DA1A00000000000000000030 /* DaylightWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DaylightWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		DA1A00000000000000000040 /* Daylight.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Daylight.entitlements; sourceTree = "<group>"; };
+		DA1A00000000000000000041 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
+		DA1A00000000000000000042 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widgets-Info.plist"; sourceTree = "<group>"; };
 		DA1A00000000000000000004 /* Daylight.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Daylight.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA1A00000000000000000011 /* Daylight.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Daylight.xcconfig; sourceTree = "<group>"; };
 		DA1A00000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -21,10 +53,27 @@
 			path = Daylight;
 			sourceTree = "<group>";
 		};
+		DA1A00000000000000000020 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		DA1A00000000000000000031 /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Widgets;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		DA1A00000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA1A00000000000000000034 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -38,6 +87,8 @@
 			isa = PBXGroup;
 			children = (
 				DA1A00000000000000000005 /* Daylight */,
+				DA1A00000000000000000020 /* Shared */,
+				DA1A00000000000000000031 /* Widgets */,
 				DA1A00000000000000000012 /* Info.plist */,
 				DA1A00000000000000000013 /* Config */,
 				DA1A00000000000000000016 /* scripts */,
@@ -50,6 +101,7 @@
 			isa = PBXGroup;
 			children = (
 				DA1A00000000000000000004 /* Daylight.app */,
+				DA1A00000000000000000030 /* DaylightWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -58,6 +110,9 @@
 			isa = PBXGroup;
 			children = (
 				DA1A00000000000000000011 /* Daylight.xcconfig */,
+				DA1A00000000000000000040 /* Daylight.entitlements */,
+				DA1A00000000000000000041 /* Widgets.entitlements */,
+				DA1A00000000000000000042 /* Widgets-Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -82,13 +137,16 @@
 				DA1A00000000000000000008 /* Frameworks */,
 				DA1A00000000000000000009 /* Resources */,
 				DA1A0000000000000000000A /* Copy the web app */,
+				DA1A00000000000000000039 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DA1A0000000000000000003B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				DA1A00000000000000000005 /* Daylight */,
+				DA1A00000000000000000020 /* Shared */,
 			);
 			name = Daylight;
 			packageProductDependencies = (
@@ -96,6 +154,29 @@
 			productName = Daylight;
 			productReference = DA1A00000000000000000004 /* Daylight.app */;
 			productType = "com.apple.product-type.application";
+		};
+		DA1A00000000000000000032 /* DaylightWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DA1A00000000000000000036 /* Build configuration list for PBXNativeTarget "DaylightWidgets" */;
+			buildPhases = (
+				DA1A00000000000000000033 /* Sources */,
+				DA1A00000000000000000034 /* Frameworks */,
+				DA1A00000000000000000035 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DA1A00000000000000000031 /* Widgets */,
+				DA1A00000000000000000020 /* Shared */,
+			);
+			name = DaylightWidgets;
+			packageProductDependencies = (
+			);
+			productName = DaylightWidgets;
+			productReference = DA1A00000000000000000030 /* DaylightWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -108,6 +189,9 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					DA1A00000000000000000006 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					DA1A00000000000000000032 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -127,12 +211,20 @@
 			projectRoot = "";
 			targets = (
 				DA1A00000000000000000006 /* Daylight */,
+				DA1A00000000000000000032 /* DaylightWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		DA1A00000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA1A00000000000000000035 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -171,7 +263,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DA1A00000000000000000033 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DA1A0000000000000000003B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DA1A00000000000000000032 /* DaylightWidgets */;
+			targetProxy = DA1A0000000000000000003C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		DA1A0000000000000000000C /* Debug */ = {
@@ -233,6 +340,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Daylight.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
@@ -259,6 +367,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/Daylight.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
@@ -273,6 +382,54 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		DA1A00000000000000000037 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DA1A00000000000000000011 /* Daylight.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Widgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.robdon3.daylight.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		DA1A00000000000000000038 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DA1A00000000000000000011 /* Daylight.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Widgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.robdon3.daylight.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -296,6 +453,15 @@
 			buildConfigurations = (
 				DA1A0000000000000000000F /* Debug */,
 				DA1A00000000000000000010 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DA1A00000000000000000036 /* Build configuration list for PBXNativeTarget "DaylightWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA1A00000000000000000037 /* Debug */,
+				DA1A00000000000000000038 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

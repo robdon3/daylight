@@ -2,7 +2,8 @@
 
 `ios/` holds an Xcode project that builds Daylight as an iPhone app. It is the same app as the website: one copy of
 `app.js`, `style.css` and the pages, put inside the app at build time, with a Swift shell around it that gives the
-page what a browser cannot: Apple's map, the iPhone's tab bar, and a place in iPhone search, Siri and the Home Screen.
+page what a browser cannot: Apple's map, the iPhone's tab bar, and a place in iPhone search, Siri and Shortcuts,
+widgets, Apple Intelligence on the phone, and the Home Screen.
 
 Status on December 6, 2026: it builds, runs on the simulators and archives. It has not been run on a physical iPhone
 and nothing has been uploaded to Apple. The one decision left is at the end of this page.
@@ -37,8 +38,12 @@ from Xcode. There is no TestFlight and no App Store without the paid program.
 | `web/native.css` | Loaded only in the app, after `style.css`: room for the tab bar, inset sheets, a see-through page over the map and the sky |
 | `Daylight/Places.swift` | For an open place: travel time, Look Around, and Apple's own page for it |
 | `Daylight/Sky.swift`, `Daylight/Sky.shader` | The sky behind the header, drawn with Metal |
-| `Daylight/System.swift` | iPhone search (Core Spotlight), Siri and Shortcuts (App Intents), and a small file of things kept for them |
-| `Daylight/Sun.swift` | Sunrise and sunset, the same arithmetic as `sunTimes()` in `app.js` |
+| `Daylight/System.swift` | iPhone search (Core Spotlight), the first two Siri actions (daylight left, open a section), and a small file of things kept for them |
+| `Daylight/Intents.swift` | The rest of what Siri, Shortcuts and iPhone search can ask Daylight: today's brief, what is on, the headlines, sunrise and sunset, a question about the day, and opening a saved place, an event or a story. Also the card shown under each answer |
+| `Daylight/Mind.swift` | The on-device model that is part of Apple Intelligence (FoundationModels, iOS 26 and later): the summary at the top of the paper and answers to questions, from the day's facts only. Without the model the app does without |
+| `Shared/Day.swift` | The day as the page last had it (place, weather, events, headlines, saved places, listed companies), kept as a file in the folder the app shares with its widgets. Siri, Shortcuts, the widgets and the model all answer from it, so none needs the page or the network |
+| `Shared/Sun.swift` | Sunrise and sunset, the same arithmetic as `sunTimes()` in `app.js` |
+| `Widgets/Widgets.swift` | The widget extension: "Daylight Left" (small, and three Lock Screen sizes) and "Today" (medium and large). They read `Day` and work out the sun themselves; they fetch nothing |
 | `Daylight/Files.swift` | Serves the bundled web app at `daylight-app://local/`, fetches county data from the website with a saved and a bundled fallback, and makes the page's requests to other sites |
 | `Daylight/Location.swift` | Location, under one iPhone permission prompt in Daylight's name |
 | `Daylight/Reminders.swift` | Reminders for plans, as notifications scheduled on the phone |
@@ -47,6 +52,8 @@ from Xcode. There is no TestFlight and no App Store without the paid program.
 | `scripts/make-icon.swift` | Draws the app icon |
 | `vendor/leaflet/` | The map library, the same files the website loads from unpkg.com. In the app it does the arithmetic (points, bounds, the projection); Apple draws the map |
 | `Config/Daylight.xcconfig` | Bundle ID, version and build number |
+| `Config/Daylight.entitlements`, `Config/Widgets.entitlements`, `Config/Widgets-Info.plist` | The shared folder (app group `group.io.github.robdon3.daylight`) for the app and the widget extension, and the extension's Info.plist |
+| `../tools/build_companies.py`, `../data/companies.json` | The companies listed on the New York Stock Exchange or Nasdaq, by the county of their headquarters. Built from Wikipedia's S&P 500, 400 and 600 lists, Wikidata, Nasdaq Trader's symbol directory and the Census Bureau. A copy is put in the app at build time; the website's copy is read first |
 | `Info.plist`, `Daylight/PrivacyInfo.xcprivacy` | Location purpose text, the `daylight://` link scheme, launch color, the three Home Screen quick actions; the privacy manifest (no tracking, nothing collected, no required-reason APIs) |
 
 What the app adds over the website:
@@ -78,8 +85,26 @@ What the app adds over the website:
   every frame.
 - **iPhone search** finds your saved places and coming plans (Core Spotlight; the index stays on the phone) and opens
   them in Daylight.
-- **Siri and Shortcuts**: "How much Daylight is left" answers from the phone with no network; "Open Paper in
-  Daylight" opens a section. Both appear in the Shortcuts app without setup.
+- **Siri and Shortcuts**: ten actions, eight of them with spoken phrases that work without setup: "How much Daylight
+  is left", "Today in Daylight", "What's happening this weekend in Daylight", "Headlines in Daylight", "Sunset in
+  Daylight", "Ask Daylight", "Show (a saved place) in Daylight", "Open Paper in Daylight". Each answers from the
+  copy of the day on the phone, with no network, speaks its answer to Siri and shows it as a card in Shortcuts and
+  iPhone search. Events, saved places and stories are things Shortcuts can pass from one step to the next.
+- **Apple Intelligence, on the phone**: where the iPhone has it (iOS 26 or later, turned on), the Paper opens with
+  three sentences on the day, and "Ask Daylight" answers a question about it. The model is given the day's facts as
+  Daylight has them and told to use nothing else; what it writes is marked as written by Apple Intelligence and as
+  possibly wrong. Nothing is sent anywhere. Settings has a switch for the summary. On other iPhones neither appears,
+  and "Ask Daylight" gives the plain brief instead.
+- **Widgets**: "Daylight Left" on the Home Screen (small) and the Lock Screen (inline, circular, rectangular), and
+  "Today" (medium, large) with the light, the weather, what is on next and the top story. The count of daylight
+  left keeps itself current. A tap on an event opens it; a tap on a headline opens the Paper.
+- **What is on screen**: while a place or an event is open the app tells the system which one, so Siri can be asked
+  about "this".
+- **Listed companies**: the Guide lists the companies on the stock exchanges whose headquarters are in the county.
+  A tap opens the company in Apple's Stocks app (or the Stocks website if the app has been removed).
+- **Places in the news**: a place whose full name appears in a story in the paper gets that story on its sheet, and
+  the paper lists such places. Only names of two or more words that belong to one place in the county are matched,
+  so chains and one-word names are left out. This is in the website too.
 - **Home Screen quick actions** (touch and hold the icon): Explore the Map, Today's Paper, What's Happening.
 - Weather, news and place lookups are made by the app, so they do not depend on each site allowing a web page to read it.
 - Alerts, the keyboard and the share sheet follow the page: light by day, dark after sunset.
@@ -97,7 +122,15 @@ people's phones, the data files have to stay readable by them: add fields, do no
 - Swift 6.
 - No third-party code other than Leaflet. No analytics, no accounts, no in-app purchases.
 - Apple frameworks used: UIKit, WebKit, MapKit, Metal, Core Location, EventKit UI, UserNotifications, Core Spotlight,
-  App Intents. MapKit needs no key or paid account in a native app.
+  App Intents, WidgetKit, SwiftUI (widgets and Siri's cards), FoundationModels (iOS 26 and later). MapKit needs no key
+  or paid account in a native app.
+- Two targets: the app, and the widget extension `io.github.robdon3.daylight.widgets` inside it. Both carry the app
+  group `group.io.github.robdon3.daylight`. On a simulator the group works as it is. On a real iPhone it has to be
+  registered with the team that signs the app (Xcode does this with automatic signing). If the app is signed without
+  it, the app keeps the day in its own folder: Siri, Shortcuts and the summary still work, and the widgets say to
+  open Daylight.
+- Apple's News app has no way for another app to open a place's news or search it, so Daylight does not hand off to
+  it. Apple's Weather has none either; the weather links go where the website's do.
 - The Metal shader is kept as text (`Sky.shader`) and compiled when the app starts, because building `.metal` files
   needs Xcode's separate Metal Toolchain download, which is not installed on this Mac. If the shader fails to
   compile, or the phone has no Metal, the page draws its own sky as on the website.
@@ -113,8 +146,9 @@ contains none of them):
   saved and bundled fallbacks. Apple's map loads its own tiles and is not affected.
 - `DaylightNative.map('check', {lat, lon})` returns where Apple's map puts that spot, its size, and how many pins,
   borders and buttons it has, to compare with the page's own arithmetic.
-- The messages `debug-light` (what Siri would be told at a given time) and `debug-search` (what Daylight has in
-  iPhone search).
+- The messages `debug-light` (what Siri would be told at a given time), `debug-search` (what Daylight has in
+  iPhone search), `debug-day` (the copy of the day: where it is kept, the brief's lines, the facts given to the
+  model, the model's state) and `debug-ask` (the model's answer to a question).
 - A shader that fails to compile writes the reason to `sky.err` in the temporary folder.
 
 `?now=2026-12-06T12:10` fakes the clock, as on the website.
@@ -136,7 +170,30 @@ Checked for the Apple Maps, tab bar, Metal and system work (December 6, 2026):
 | iPhone Duo, iOS 27.2 | Closed and open, and changing between them while Explore is showing: tab bar when closed, side rail when open, map and page still agreeing, the chosen place's name kept on the map and clear of the status strip |
 | iPhone 16 Pro, iOS 18.5 | Classic tab bar down to the screen's edge, Apple map with pins, the plain locate button, an inset sheet |
 
+Checked for the Siri, Apple Intelligence, widget and Stocks work (December 6, 2026):
+
+| Device | What was checked |
+|---|---|
+| iPhone 18 Pro Max, iOS 27.2 | The copy of the day arriving in the shared folder (137 events, 12 stories). In the Shortcuts app: Daylight's shortcuts listed; Today, What's Happening (this weekend), Headlines, Sunrise and Sunset, Daylight Left and Ask About Today run, each showing its card. The on-device model available in the simulator: the summary at the top of the Paper, the Settings switch turning it off and on, and a dozen test questions (one outside the facts answered "Daylight does not have that."). The small and medium widgets on the Home Screen with real data; a tap on a widget's event opening that event from a cold start; the widget's paper link changing section in a running app. An opened place being remembered for Siri. The Guide's listed companies and their links. A place's "In the paper" rows and the paper's "Places in the news", with a test story |
+| iPhone 16 Pro, iOS 18.5 | Builds and runs; the day is kept; no summary, no Settings switch, the model reported as absent; listed companies shown |
+| The website, in a browser | No listed companies, no summary and no mention of Apple Intelligence; the paper and Settings as before |
+| Release archive for a real iPhone, unsigned | Builds with the widget extension inside. 2.7 MB. None of the debug hooks are in the binary |
+
 Not checked:
+
+- Siri by voice, on any device. The actions were run from the Shortcuts app.
+- The widgets on the Lock Screen and the large "Today" widget on the Home Screen: the simulator's Lock Screen editor
+  did not open. They build, and the large one appears in the widget gallery.
+- The widgets after sunset (their dark colors) and at the moment of sunset.
+- Opening a company in Apple's Stocks app: the simulators have no Stocks app. The link is Apple's own
+  `stocks.apple.com/symbol/` address.
+- Asking Siri about "this place" with a place open. The app reports the open place to the system; what Siri does
+  with it was not tried.
+- The shared folder on a real iPhone, which needs the app group registered with the signing team.
+- A first run with no place chosen yet: Siri's actions should say to open Daylight and choose a place, and the
+  widgets should say the same. Read in the code, not seen on screen.
+- The on-device model's answers are short and usually right, and can be wrong: in testing it once called an event
+  that had not begun "on now". Its text is always marked.
 
 - A physical iPhone. Real GPS, real notifications delivered while the app is closed, haptics and performance on older
   phones have only been exercised in the simulator, or not at all (haptics).
@@ -166,7 +223,8 @@ Nothing has been bought and no account has been changed.
 
 If you enroll, what is left is:
 
-1. In Xcode, switch the team in `Config/Local.xcconfig` to the paid team's ID.
+1. In Xcode, switch the team in `Config/Local.xcconfig` to the paid team's ID. Automatic signing then registers the
+   widget extension's ID and the app group.
 2. Create the app in App Store Connect with the bundle ID above. App names are unique on the App Store; "Daylight"
    alone may be taken, so have a second choice such as "Daylight: County Companion".
 3. Product > Archive in Xcode, then Distribute App > App Store Connect.
@@ -185,8 +243,12 @@ Things to settle before submitting:
   person, not used for tracking.
 - **App Review guideline 4.2 (minimum functionality).** Apps that are a website in a wrapper get rejected. Daylight's
   answer is the list above: it works with no network, its map is Apple Maps, its tab bar is the system's, and it
-  uses location, calendar, notifications, the share sheet, iPhone search, Siri and quick actions natively. Say so in
-  the review notes.
+  uses location, calendar, notifications, the share sheet, iPhone search, Siri and Shortcuts, widgets, the on-device
+  model and quick actions natively. Say so in the review notes.
+- **Apple Intelligence.** The summary and the answers are generated on the phone and labeled as such. Apple's
+  guidelines for generated text apply: it is labeled, limited to the day's facts, and can be turned off.
+- **Listed companies.** The list names companies and opens Apple's Stocks. It shows no prices and gives no advice.
+  Headquarters come from Wikipedia and Wikidata and can be out of date; `python3 tools/build_companies.py` rebuilds it.
 - **Map tiles.** The app's map is Apple Maps, so the app no longer loads tiles from `tile.openstreetmap.org` (the
   website still does). The places on the map are still OpenStreetMap's, and the credit stays in Settings and on each
   place's sheet. Apple's own credit ("Maps", "Legal") is on the map and must stay visible.
@@ -197,6 +259,6 @@ Things to settle before submitting:
   links cannot open the app: that needs a file at the root of `robdon3.github.io`, which this repository cannot
   serve. It would take a `robdon3.github.io` repository or a domain of your own.
 
-Possible later work: a Home Screen widget with the day's light and weather (a second target in the project), a
-layered Liquid Glass icon made in Icon Composer, text that follows the iPhone's Dynamic Type setting, a Share
+Possible later work: a Control Center control and a Live Activity for a plan that is about to start, Visual
+Intelligence (pointing the camera at a place), a layered Liquid Glass icon made in Icon Composer, text that follows the iPhone's Dynamic Type setting, a Share
 extension, iPad layout.

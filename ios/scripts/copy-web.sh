@@ -16,7 +16,7 @@ rsync -a --exclude .DS_Store "${SRCROOT}/vendor/leaflet" "$DST/vendor/"
 
 # County data. The app asks the website for the current copy first and falls back to these.
 # The per-county directories and calendars (data/dir, data/cal) are fetched for the county you are in, never bundled: 15 MB for 3,143 counties.
-cp "$SRC/data/us-counties.json" "$SRC/data/newsrooms.json" "$DST/data/"
+cp "$SRC/data/us-counties.json" "$SRC/data/newsrooms.json" "$SRC/data/companies.json" "$DST/data/"
 rsync -a --exclude .DS_Store "$SRC/data/arlington-va" "$DST/data/"
 
 # The pages load the map library from unpkg.com on the web. In the app it comes from the copy in ios/vendor/leaflet (the same files, checked against the same checksums).

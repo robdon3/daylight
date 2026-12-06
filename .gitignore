@@ -6,3 +6,4 @@ ios/build/
 xcuserdata/
 *.xcuserstate
 DerivedData/
+tools/.cache/

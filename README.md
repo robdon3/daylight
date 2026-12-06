@@ -97,7 +97,8 @@ Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10
 
 `ios/` is an Xcode project that builds the same app for the iPhone: the web app is copied into it at build time and a
 Swift shell gives it Apple Maps in place of the web map, the iPhone's own tab bar, location prompt, share sheet,
-calendar and reminders, a place in iPhone search, Siri and the Home Screen's quick actions, and lets it open with no
+calendar and reminders, a place in iPhone search, Siri and Shortcuts, Home Screen and Lock Screen widgets, a summary
+of the paper written on the phone by Apple Intelligence, the Home Screen's quick actions, and lets it open with no
 network. [docs/ios-app.md](docs/ios-app.md) says how to run it and what is left before the App Store.
 
 ## Privacy
@@ -122,6 +123,8 @@ To show anything, the app asks other services for data. Each one sees the phone'
 | News | The newsrooms listed for the county in `data/dir`, `data/newsrooms.json` or `paper.json` | The county's name as a search word, and this site's address |
 | County facts, river, tides, disasters, verse | Wikidata, USGS, NOAA, FEMA, bible-api.com | The county's code, or a gauge or station number |
 | Bikeshare docks, when you open one | Lyft's public feed | Nothing beyond the request |
+| Siri, Shortcuts, widgets, the summary at the top of the paper and answers to questions, in the iPhone app | None. They read a copy of the day kept on the phone; the summary and answers are written on the phone by Apple Intelligence | Nothing |
+| Listed companies, in the iPhone app | This site (`data/companies.json`, one list for the whole country); Apple's Stocks when you tap one | Nothing beyond the request; Stocks gets the ticker symbol |
 | The map software | unpkg.com (pinned to the published file by its checksum) | Nothing beyond the request |
 | Hand-off links and shortcuts | The site you tap | What is in the link: your town's name, or for the forecast link a half-mile position |
 

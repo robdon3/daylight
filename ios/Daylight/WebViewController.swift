@@ -1,3 +1,5 @@
+import AppIntents
+import WidgetKit
 import EventKit
 import EventKitUI
 import SafariServices
@@ -17,6 +19,7 @@ final class WebViewController: UIViewController {
     private var undelivered: [[String: Any]] = []
     private var lightStatus = true
     private var calendarDone: CheckedContinuation<String, Never>?
+    private var viewing: NSUserActivity?
     private let tabBar = UITabBar()
     /// From iOS 26 the bar is a glass capsule that places itself above the home indicator. Before that it is a strip that ends at the
     /// safe area and fills the rest with its own background.
@@ -185,6 +188,18 @@ final class WebViewController: UIViewController {
             if let lat = ask["lat"] as? Double, let lon = ask["lon"] as? Double { Kept.write("here", ["lat": lat, "lon": lon, "name": text("name")]) }      // for Siri's "Daylight left"
         case "spotlight":
             Spotlight.index(ask)
+        case "day":        // the day as the page has it, kept for Siri, Shortcuts, the widgets and Apple Intelligence
+            if Day.keep(Data(text("day").utf8)) {
+                DaylightShortcuts.updateAppShortcutParameters()
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+        case "showing":
+            showing(ask)
+        case "mind":
+            return ["state": Mind.state]
+        case "brief":
+            guard let day = Day.read() else { throw BridgeError("no day") }
+            do { return ["text": try await Mind.brief(day)] } catch let off as Mind.Off { throw BridgeError(off.state) }
         case "place":
             return await places.about(ask)
         case "placeshow":
@@ -229,6 +244,20 @@ final class WebViewController: UIViewController {
             try? text("out").write(to: FileManager.default.temporaryDirectory.appendingPathComponent("eval.out"), atomically: true, encoding: .utf8)
         case "debug-search":     // what iPhone search holds for Daylight
             return ["found": await Spotlight.found(text("q"))]
+        case "debug-day":        // the copy of the day, the answers made from it, and whether the on-device model is there
+            let day = Day.read()
+            var out: [String: Any] = ["mind": Mind.state, "folder": Day.folder.path, "seen": Day.seen().map(\.name)]
+            if let day {
+                out["lines"] = Brief.lines(day).map(\.text)
+                out["facts"] = Mind.facts(day)
+                out["events"] = day.events?.count ?? -1
+                out["stories"] = day.stories?.count ?? -1
+                out["saved"] = (day.saved ?? []).map(\.name)
+            }
+            return out
+        case "debug-ask":        // what Apple Intelligence answers, as Siri would be given it
+            guard let day = Day.read() else { return ["error": "no day"] }
+            do { return ["text": try await Mind.answer(text("q"), about: day)] } catch let off as Mind.Off { return ["error": off.state] }
         case "debug-light":      // what Siri would be told, at a given time
             return ["says": LightLeft.answer(at: (ask["at"] as? Double).map { Date(timeIntervalSince1970: $0) } ?? Date()), "kept": Kept.read()]
         #endif
@@ -236,6 +265,26 @@ final class WebViewController: UIViewController {
             throw BridgeError("Daylight for iPhone has no \(name)")
         }
         return nil
+    }
+
+    /// The place or event whose sheet is open is the phone's current activity, tied to the thing Siri and Apple Intelligence know it as.
+    /// Asked "what is this" or "remind me about this" while it is up, they are handed that place or event.
+    private func showing(_ ask: [String: Any]) {
+        viewing?.invalidate()
+        viewing = nil
+        guard let kind = ask["kind"] as? String, let id = ask["id"] as? String, let title = ask["title"] as? String, kind == "place" || kind == "event" else { return }
+        let activity = NSUserActivity(activityType: "io.github.robdon3.daylight.viewing")
+        activity.title = title
+        activity.userInfo = ["open": "\(kind == "place" ? "p" : "e"):\(id)"]
+        activity.isEligibleForHandoff = false      // the other devices have the website, not this app
+        if kind == "place", let lat = ask["lat"] as? Double, let lon = ask["lon"] as? Double {
+            Day.see(Day.Spot(id: id, name: title, kind: ask["sub"] as? String, addr: ask["addr"] as? String, lat: lat, lon: lon))
+            if #available(iOS 18.2, *) { activity.appEntityIdentifier = EntityIdentifier(for: PlaceEntity.self, identifier: id) }
+        } else if kind == "event" {
+            if #available(iOS 18.2, *) { activity.appEntityIdentifier = EntityIdentifier(for: EventEntity.self, identifier: id) }
+        }
+        activity.becomeCurrent()
+        viewing = activity
     }
 
     private func share(_ items: [Any]) {

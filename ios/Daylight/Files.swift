@@ -54,7 +54,10 @@ final class Files: NSObject, WKURLSchemeHandler {
                 try? body.write(to: keep, options: .atomic)
                 return Answer(body: body, type: type)
             }
-            if code == 404 { return Answer(status: 404) }      // the website has nothing for this county, and says so
+            if code == 404 {      // the website has nothing by that name: for a county that is the answer; a file this build brought along and the website does not have yet is served from the app
+                if let body = try? Data(contentsOf: bundled.appendingPathComponent(path)) { return Answer(body: body, type: type) }
+                return Answer(status: 404)
+            }
         }
         if let body = (try? Data(contentsOf: keep)) ?? (try? Data(contentsOf: bundled.appendingPathComponent(path))) { return Answer(body: body, type: type) }
         return Answer(status: 504)
