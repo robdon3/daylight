@@ -75,6 +75,19 @@ const wide = () => wideQ.matches;
 const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');      // no gliding for people who asked for less motion
 const glide = () => (calm.matches ? 'auto' : 'smooth');
+const NATIVE = window.DaylightNative || null;      // the iPhone app (ios/): its own share sheet, calendar, reminders and location. Not there on the website
+// The iPhone Duo's closed screen keeps the clock and battery down one side, over the page instead of over the sky: dark there by day, white everywhere else.
+const edgeProbe = NATIVE ? document.body.appendChild(document.createElement('i')) : null;
+if (edgeProbe) edgeProbe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;width:calc(var(--safe-l) + var(--safe-r));height:var(--safe-t)';
+function statusText() {
+  if (!NATIVE) return;
+  const side = edgeProbe.offsetWidth > 0 && edgeProbe.offsetHeight === 0;
+  const style = side && me.town && document.documentElement.dataset.theme === 'light' && $('#sky').classList.contains('compact') ? 'dark' : 'light';
+  if (style !== statusText.last) NATIVE.statusBar(statusText.last = style);
+}
+if (NATIVE) addEventListener('resize', statusText);
+const SITE = NATIVE ? 'https://robdon3.github.io/daylight/' : location.origin + location.pathname;      // links you share open the website
+const HERE = NATIVE ? 'on this phone' : 'in this browser';
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;      // opened from the Home Screen: no address bar, no reload button, no back button
 // An install made before version 25 draws under the status bar; iOS lays that page out shorter than the screen (style.css, --lift),
 // while 100vh there is the true height. A newer install starts below the status bar and needs none of it. The safe-area inset at
@@ -228,7 +241,7 @@ let me = (() => {
   return n;
 })();
 let saveWarned = false, saveBroken = false;
-const save = () => { saveBroken = !writeJSON(K_ME, me); if (saveBroken && !saveWarned) { saveWarned = true; toast('Could not save. This browser\'s storage is full or blocked.'); } };
+const save = () => { saveBroken = !writeJSON(K_ME, me); if (saveBroken && !saveWarned) { saveWarned = true; toast(`Could not save. Storage ${HERE} is full or blocked.`); } };
 let pos = null;                         // where you are right now {lat, lon, acc}; kept in memory only
 let wx = readJSON(K_WEATHER);
 if (wx && Date.now() - wx.at > 3600e3) wx = null;      // an old reading is not "right now"; a fresh one is asked for at once
@@ -457,10 +470,23 @@ function icsFor(e) {
     `DTSTART:${f(e.S)}`, `DTEND:${f(e.E)}`, `SUMMARY:${clean(e.t)}`, `LOCATION:${clean([e.v, e.a].filter(Boolean).join(', '))}`,
     `DESCRIPTION:${clean([e.d || e.n, e.u].filter(Boolean).join(' '))}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }
+// Reminders belong to the iPhone app: a notification on this phone an hour before (ten minutes if it is sooner than that; 9 AM for an all-day event).
+// me.remind maps an event's id to the moment of its reminder.
+const remindAt = (e) => { const S = e.S.getTime(), soon = Date.now() + 2 * 60000; return e.ad ? (S + 9 * 3600e3 > soon ? S + 9 * 3600e3 : 0) : S - 3600e3 > soon ? S - 3600e3 : S - 600e3 > soon ? S - 600e3 : 0; };
+const reminded = (id) => !!(me.remind && me.remind[id] > Date.now());
+const remindLabel = (at) => new Date(at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function dropRemind(id) { if (NATIVE && me.remind && me.remind[id]) { delete me.remind[id]; NATIVE.unremind(id).catch(() => {}); } }
+async function setRemind(e) {      // true when the phone has it scheduled
+  const at = remindAt(e);
+  if (!NATIVE || !at) return false;
+  await NATIVE.remind({ id: e.id, title: e.t, body: `${whenText(e)}${e.v ? ' at ' + e.v : ''}`, at });
+  me.remind = Object.fromEntries(Object.entries(me.remind || {}).filter(([, t]) => t > Date.now()).concat([[e.id, at]]));
+  return true;
+}
 const b64 = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 const stopLabel = (st) => [st.at != null ? hm(st.at) : '', st.w || '', st.n].filter(Boolean).join(' · ');      // "12:30 PM · Lunch · the place"
-const inviteLink = (e) => `${location.origin}${location.pathname}#m=${b64(JSON.stringify({ t: e.t, s: e.s, e: e.e || '', v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [stopLabel(x), x.lat, x.lon]) }))}`;
+const inviteLink = (e) => `${SITE}#m=${b64(JSON.stringify({ t: e.t, s: e.s, e: e.e || '', v: e.v || '', lat: e.lat, lon: e.lon, n: e.n || '', u: e.u || '', st: (e.stops || []).slice(0, 8).map((x) => [stopLabel(x), x.lat, x.lon]) }))}`;
 
 // ------------------------------------------------------------------ sky
 const STARS = [[22, 18], [58, 44], [96, 12], [131, 58], [170, 26], [205, 8], [238, 49], [272, 20], [301, 62], [333, 30], [362, 12], [78, 78], [318, 88], [190, 70]];
@@ -474,7 +500,7 @@ function arcPath(a, b) {
 let lightMsg = '';
 function renderSky() {
   const el = $('#sky');
-  if (!me.town) { el.innerHTML = ''; tintBar('#0b1026'); return; }
+  if (!me.town) { el.innerHTML = ''; tintBar('#0b1026'); statusText(); return; }
   const t = now(), o = origin(), { rise, set, dark } = sunTimes(o.lat, o.lon, t);
   let f = null, phase = dark ? 'night' : 'day', msg = dark ? 'The sun does not rise here today.' : 'The sun does not set here today.', short = '';
   if (rise) {
@@ -532,6 +558,7 @@ function renderSky() {
     <div class="sky-msg">${esc(msg)}</div>
     <div class="sky-sub">${esc(wx ? `${wx.temp}°F, ${wx.text}` : 'weather unavailable')}  ·  ${esc(where)}</div>`;
   el.classList.toggle('compact', !full);
+  statusText();
 }
 
 // ------------------------------------------------------------------ views
@@ -552,7 +579,7 @@ function viewWelcome() {
     <form data-form="where"><input id="pq" type="search" aria-label="County, city or ZIP code" placeholder="Loudoun County, Austin, 60614…" autocomplete="off" enterkeyhint="search"><button>Go</button></form>
     <div class="sugg" id="pres"></div>
     <div class="err" id="ob-err" role="alert"></div>
-    <p class="fine">No account. What you save stays in this browser. Your location is used on this device to sort what's near you.</p>
+    <p class="fine">No account. What you save stays ${HERE}. Your location is used on this device to sort what's near you.</p>
   </div></div>`;
 }
 function eventRow(e) {
@@ -634,7 +661,7 @@ function viewGuide() {
 }
 function viewMine() {
   const upcoming = allEvents().filter((e) => planFor(e.id) && e.E > now());
-  const unsaved = saveBroken ? '<p class="empty" role="alert">Your last change was not saved: this browser\'s storage is full or blocked. Settings, then Clear downloaded data, frees room.</p>' : '';
+  const unsaved = saveBroken ? `<p class="empty" role="alert">Your last change was not saved: storage ${HERE} is full or blocked. Settings, then Clear downloaded data, frees room.</p>` : '';
   const plans = upcoming.length ? `<ul class="rows">${upcoming.map(eventRow).join('')}</ul>` : '<p class="empty">Nothing planned yet. Plan your day below, or save something from Happening.</p>';
   const count = (c) => c.people.split(',').filter((x) => x.trim()).length;
   const circles = me.circles.length ? `<ul class="rows">${me.circles.map((c) => `<li><button class="row" style="--c:#8a52d9" data-act="circle" data-id="${esc(c.id)}">
@@ -1156,7 +1183,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 39;
+const APP_V = 40;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -2097,6 +2124,7 @@ function eventSheet(id) {
       ${e.lat != null ? `<button class="ghost" data-act="show-event" data-id="${esc(id)}">Show on map</button>` : ''}
       ${e.mine ? `<button class="ghost" data-act="meetup" data-edit="${esc(id)}">Edit</button>` : `<button class="ghost${kept ? ' on' : ''}" data-act="keep" data-id="${esc(id)}">${kept ? '★ In my plans' : '☆ Add to my plans'}</button>`}
       <button class="ghost" data-act="ics" data-id="${esc(id)}">Add to calendar</button>
+      ${NATIVE && (reminded(id) || remindAt(e)) ? `<button class="ghost${reminded(id) ? ' on' : ''}" data-act="remind" data-id="${esc(id)}">${reminded(id) ? 'Reminder ' + esc(remindLabel(me.remind[id])) : 'Remind me'}</button>` : ''}
       <button class="ghost" data-act="share" data-id="${esc(id)}">${e.mine ? 'Send invite' : 'Share'}</button>
       ${e.mine ? `<button class="ghost danger" data-act="drop-plan" data-id="${esc(id)}">Delete</button>` : ''}
     </div>
@@ -2170,13 +2198,13 @@ function settingsSheet() {
     <button class="ghost" data-act="refresh">Refresh places and events</button>
     <button class="ghost" data-act="export">Back up what I've saved</button>
     <button class="ghost danger" data-act="erase">Erase everything I've saved</button>
-    <a class="ghost" href="counties.html">For county governments</a>
+    <a class="ghost" href="${NATIVE ? SITE : ''}counties.html">For county governments</a>
     <h4>Storage on this phone</h4>
     <p class="fine" id="storage">Measuring…</p>
     <button class="ghost" data-act="clear-cache">Clear downloaded data</button>
     <button class="ghost" data-act="reload">Reload Daylight</button>
     <h4>Privacy</h4>
-    <p class="fine">There is no account and no Daylight server, and Daylight does not track you. Your circles, plans, notes, saved places and visits are stored only in this browser.
+    <p class="fine">There is no account and no Daylight server, and Daylight does not track you. Your circles, plans, notes, saved places and visits are stored only ${HERE}.
       To show anything, the app asks other services for data. Each one sees your internet address, plus what is listed here:</p>
     <ul class="fine">
       <li><b>Weather and earthquakes</b> (Open-Meteo, National Weather Service, USGS): your position rounded to about half a mile, or the place you picked.</li>
@@ -2185,7 +2213,8 @@ function settingsSheet() {
       <li><b>Place names</b> (OpenStreetMap Nominatim), when you use your location or update the map to a new area: that spot rounded to about half a mile.</li>
       <li><b>Finding a place</b> (Open-Meteo): the county, city or ZIP you typed.</li>
       <li><b>The paper and the guide</b> (the newsrooms named in the paper, Wikidata, USGS, NOAA, FEMA): the county's name or code. The verse comes from bible-api.com.</li>
-      <li><b>Bikeshare docks</b> (Lyft's public feed), when you open one. <b>The map software</b> itself loads from unpkg.com.</li>
+      <li><b>Bikeshare docks</b> (Lyft's public feed), when you open one. ${NATIVE ? `</li>
+      <li><b>County listings and calendars</b> (the Daylight website, hosted by GitHub): the code of the county you open.` : `<b>The map software</b> itself loads from unpkg.com.`}</li>
     </ul>
     <h4>Sources</h4>
     <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}. Weather: Open-Meteo and the National Weather Service.
@@ -2209,18 +2238,20 @@ async function obLocate() {
   if (first) { readInvite(); openShared(); }
 }
 function download(name, text, type) {
+  if (NATIVE) { NATIVE.saveFile(name, text, type).catch(() => toast('Could not make the file.')); return; }      // the share sheet: Save to Files, AirDrop, Mail
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 async function shareText(title, text, url) {
+  if (NATIVE) { NATIVE.share(title, text, url).catch(() => {}); return; }
   if (navigator.share) { try { await navigator.share({ title, text, url }); } catch { /* cancelled */ } return; }
   try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Link copied.'); } catch { prompt('Copy this link', url); }
 }
 function resetSearch() { query = ''; $('#search').value = ''; }
 const ACTIONS = {
-  tab: (el) => { if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); announce(TAB_NAME[tab]); if (me.town) startWatch(); },
+  tab: (el) => { if (NATIVE && el.dataset.tab !== tab) NATIVE.haptic('tick'); if (el.dataset.tab === 'paper' && tab !== 'paper') openPaper(); tab = el.dataset.tab; render(); announce(TAB_NAME[tab]); if (me.town) startWatch(); },
   settings: () => settingsSheet(),
   where: () => placePicker(),
   'go-here': () => goHere(),
@@ -2231,11 +2262,11 @@ const ACTIONS = {
   'drop-link': (el) => { me.links = (me.links || []).filter((l) => l.id !== el.dataset.id); save(); render(); },
   'share-place': (el) => {
     const p = byId.get(el.dataset.id);
-    if (p) shareText(p.name, `${p.name} (${KIND[p.kind]})${p.addr ? ', ' + p.addr : ''}`, `${location.origin}${location.pathname}${me.county ? '?c=' + me.county.fips : ''}#p=${b64(JSON.stringify({ n: p.name, k: p.kind, lat: p.lat, lon: p.lon }))}`);
+    if (p) shareText(p.name, `${p.name} (${KIND[p.kind]})${p.addr ? ', ' + p.addr : ''}`, `${SITE}${me.county ? '?c=' + me.county.fips : ''}#p=${b64(JSON.stringify({ n: p.name, k: p.kind, lat: p.lat, lon: p.lon }))}`);
   },
   'share-paper': () => {
     const lead = paper && paper.posts.filter((x) => x.role === 'news').sort((a, b) => b.at - a.at)[0];
-    shareText(`The Daylight: ${hereName()}`, lead ? `Today in ${hereName()}: ${lead.t}` : `Today's paper for ${hereName()}`, `${location.origin}${location.pathname}?${me.county ? 'c=' + me.county.fips + '&' : ''}tab=paper`);
+    shareText(`The Daylight: ${hereName()}`, lead ? `Today in ${hereName()}: ${lead.t}` : `Today's paper for ${hereName()}`, `${SITE}?${me.county ? 'c=' + me.county.fips + '&' : ''}tab=paper`);
   },
   'add-to-plan': (el) => {
     const p = byId.get(el.dataset.id), open = me.plans.filter((x) => x.mine && withTimes(x).E > now());
@@ -2332,12 +2363,27 @@ const ACTIONS = {
   been: (el) => { const id = el.dataset.id; if (me.been[id]) delete me.been[id]; else me.been[id] = dayKey(); save(); placeSheet(id); if (tab === 'map') drawMarkers(); else render(); },
   keep: (el) => {
     const id = el.dataset.id, i = me.plans.findIndex((p) => p.id === id);
-    if (i >= 0) me.plans.splice(i, 1);
+    if (i >= 0) { me.plans.splice(i, 1); dropRemind(id); }
     else { const e = events.find((x) => x.id === id); if (e) { const { S, E, ...rest } = e; me.plans.push(rest); } }
     save(); eventSheet(id); if (tab !== 'map') render();
   },
-  'drop-plan': (el) => { if (!confirm('Delete this plan?')) return; me.plans = me.plans.filter((p) => p.id !== el.dataset.id); save(); closeSheet(); render(); },
-  ics: (el) => { const e = findEvent(el.dataset.id); if (e) download('daylight-event.ics', icsFor(e), 'text/calendar'); },
+  remind: async (el) => {
+    const id = el.dataset.id, e = findEvent(id);
+    if (!NATIVE || !e) return;
+    if (reminded(id)) { dropRemind(id); save(); eventSheet(id); return; }
+    try { if (!await setRemind(e)) return; }
+    catch (err) { toast(/denied/.test(String(err && err.message)) ? 'Notifications are off for Daylight. Turn them on in Settings, under Daylight.' : 'Could not set the reminder.'); return; }
+    if (!e.mine && !planFor(id)) { const x = events.find((y) => y.id === id); if (x) { const { S, E, ...rest } = x; me.plans.push(rest); } }      // kept with your plans, so the reminder always has something to open
+    save(); NATIVE.haptic('done'); eventSheet(id); if (tab !== 'map') render();
+  },
+  'drop-plan': (el) => { if (!confirm('Delete this plan?')) return; dropRemind(el.dataset.id); me.plans = me.plans.filter((p) => p.id !== el.dataset.id); save(); closeSheet(); render(); },
+  ics: (el) => {
+    const e = findEvent(el.dataset.id);
+    if (!e) return;
+    if (!NATIVE) { download('daylight-event.ics', icsFor(e), 'text/calendar'); return; }
+    NATIVE.addToCalendar({ title: e.t, start: e.S.getTime(), end: e.E.getTime() - (e.ad ? 60000 : 0), allDay: !!e.ad, location: [e.v, e.a].filter(Boolean).join(', '), notes: e.d || e.n || '', url: e.u || '' })
+      .then((r) => { if (r === 'saved') toast('Added to your calendar.'); }).catch(() => {});      // the iPhone's own new-event sheet, filled in
+  },
   share: (el) => {
     const e = findEvent(el.dataset.id);
     if (e) shareText(e.t, `${e.t}: ${whenText(e)}${e.v ? ' at ' + e.v : ''}`, e.mine || !e.u ? inviteLink(e) : e.u);
@@ -2353,7 +2399,7 @@ const ACTIONS = {
   },
   refresh: async () => { closeSheet(); toast('Refreshing…'); me.outside = ''; if (eventsMeta && eventsMeta.auto) eventsMeta.readAt = 0; dropKey(K_WEATHER); getWeather().then((w) => { wx = w; renderSky(); }); await loadData(true, true); await refreshLive(true); printPaper(true); toast(loadOk && loadState === 'ready' ? 'Up to date' : "Couldn't refresh. Showing what was saved."); },
   export: () => download(`daylight-backup-${dayKey()}.json`, JSON.stringify(me, null, 1), 'application/json'),
-  erase: () => { if (!confirm('Erase your circles, plans, notes, saved places and visits from this browser? This cannot be undone.')) return; const t = me.town; me = freshMe(); me.town = t; save(); closeSheet(); render(); toast('Erased'); },
+  erase: () => { if (!confirm(`Erase your circles, plans, notes, saved places and visits from this ${NATIVE ? 'phone' : 'browser'}? This cannot be undone.`)) return; Object.keys(me.remind || {}).forEach(dropRemind); const t = me.town; me = freshMe(); me.town = t; save(); closeSheet(); render(); toast('Erased'); },
 };
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
@@ -2387,6 +2433,7 @@ document.addEventListener('submit', (ev) => {
     if (was && was.stops) { plan.stops = was.stops.slice(); plan.stops[0] = { ...(was.v === where ? was.stops[0] : {}), n: where, lat: plan.lat, lon: plan.lon, pid: plan.pid }; }
     if (was && was.e) { const E = new Date(parseLocal(was.e).getTime() + (parseLocal(plan.s) - parseLocal(was.s))); plan.e = `${dayKey(E)}T${pad(E.getHours())}:${pad(E.getMinutes())}`; }      // moved, not shortened
     me.plans = me.plans.filter((x) => x.id !== plan.id).concat(plan);
+    if (reminded(plan.id)) { const e = findEvent(plan.id); dropRemind(plan.id); if (e) setRemind(e).then(() => { save(); if (!$('#sheet').hidden) eventSheet(plan.id); }).catch(() => {}); }      // the time may have moved: the reminder moves with it
     save(); render(); eventSheet(plan.id); toast(f.dataset.edit ? 'Saved' : 'Plan saved');
   }
   if (f.dataset.form === 'circle') {
@@ -2450,7 +2497,7 @@ document.addEventListener('change', (ev) => {
 })();
 
 // ------------------------------------------------------------------ start
-addEventListener('focusout', () => { if (installed) setTimeout(() => scrollTo(0, 0), 60); });      // the keyboard can leave the page nudged out of place
+addEventListener('focusout', () => { if (installed || NATIVE) setTimeout(() => scrollTo(0, 0), 60); });      // the keyboard can leave the page nudged out of place
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.body.classList.add('keys'); });
 addEventListener('pointerdown', () => document.body.classList.remove('keys'));
 wideQ.addEventListener('change', () => { relayout(); setTimeout(relayout, 350); });
@@ -2462,6 +2509,7 @@ if (canHover) $('#deck').addEventListener('mouseover', (e) => {      // with a m
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#sheet').hidden) { closeSheet(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('span[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('input[type="search"]') && !e.target.form) e.target.blur();      // these search as you type: the Search key only has to put the keyboard away
 });
 $('#deck').addEventListener('scroll', () => { clearTimeout(deckTimer); deckTimer = setTimeout(deckScrolled, 110); }, { passive: true });
 function readInvite() {
@@ -2516,3 +2564,7 @@ try { const was = sessionStorage.getItem('daylight.tab'); sessionStorage.removeI
 if (['map', 'paper', 'events', 'guide', 'mine'].includes(QS.get('tab'))) tab = QS.get('tab');
 if (tab === 'paper') openPaper();
 wake().then(readInvite).then(readLink);
+if (NATIVE) {
+  requestAnimationFrame(() => requestAnimationFrame(() => NATIVE.ready()));      // the first screen is painted: the app lifts its launch color
+  NATIVE.listen((o) => { if (o && o.event && findEvent(o.event)) eventSheet(o.event); });      // a reminder was tapped
+}

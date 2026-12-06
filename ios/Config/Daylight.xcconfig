@@ -1,0 +1,11 @@
+// Settings every build of Daylight shares.
+
+PRODUCT_BUNDLE_IDENTIFIER = io.github.robdon3.daylight
+
+// The version people see, and the build number. The App Store wants a higher build number for every upload.
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Your Apple team ID belongs in Config/Local.xcconfig, which is not in the repository:
+//   DEVELOPMENT_TEAM = XXXXXXXXXX
+#include? "Local.xcconfig"

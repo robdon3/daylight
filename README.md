@@ -95,6 +95,10 @@ blur until it is removed and added again (which also clears what that install ha
 
 Run it locally with `python3 -m http.server` in this folder. `?now=2026-11-23T10:30` fakes the clock for testing.
 
+`ios/` is an Xcode project that builds the same app for the iPhone: the web app is copied into it at build time and a
+small Swift shell gives it the iPhone's own location prompt, share sheet, calendar and reminders, and lets it open with
+no network. [docs/ios-app.md](docs/ios-app.md) says how to run it and what is left before the App Store.
+
 ## Privacy
 
 There is no Daylight server and no tracking. Circles, plans, notes, saved places, shortcuts and visits live only in the

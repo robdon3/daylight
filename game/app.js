@@ -718,6 +718,7 @@ const offerXp = (m) => (m.done ? m.xp : xpFor(m, false));
 
 function viewWelcome() {
   return `<div class="welcome">
+    <p class="back"><a href="../">&lsaquo; Back to Daylight</a></p>
     <h1>DAYLIGHT</h1>
     <p class="tag">An open-world game where the world is real.</p>
     <ul class="steps"><li>Your town is the map.</li><li>The sun is the clock.</li><li>The missions are your actual life.</li></ul>
