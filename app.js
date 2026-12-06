@@ -1231,7 +1231,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 42;
+const APP_V = 43;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1362,7 +1362,7 @@ function nativeDay(atOnce) {
     const o = origin(), t = now(), p = paper && paper.key === paperKey() ? paper : null, c = me.county, n = (p && p.nums) || {};
     const d = {
       place: { name: pack ? pack.name : me.town.name, county: c ? c.name : '', st: c ? c.st : pack ? pack.st : '', fips: c ? c.fips : pack ? pack.fips : '', lat: +o.lat.toFixed(3), lon: +o.lon.toFixed(3) },
-      wx: wx ? { temp: wx.temp, text: wx.text, hi: n.hi == null ? null : n.hi, lo: n.lo == null ? null : n.lo, rain: n.rain == null ? null : n.rain, forecast: p && p.nws && p.nws.periods[0] ? `${p.nws.periods[0].name}: ${p.nws.periods[0].text}` : '' } : null,
+      wx: wx ? { temp: wx.temp, text: wx.text, hi: n.hi == null ? null : n.hi, lo: n.lo == null ? null : n.lo, rain: n.rain == null ? null : n.rain, forecast: p && p.nws ? p.nws.periods.map((x) => `${x.name}: ${x.text}`).join('\n') : '' } : null,
       alerts: p && p.nws ? p.nws.alerts.map((a) => ({ event: a.event, headline: a.headline || '' })) : [],
       events: allEvents().filter((e) => !e.off && e.E > t && e.S < addDays(startOfDay(t), 9)).slice(0, 300).map((e) => ({ id: e.id, t: e.t, s: e.S.getTime(), e: e.E.getTime(), ad: !!e.ad, v: e.v || '', mine: !!e.mine })),
       stories: p ? [...p.posts].sort((a, b) => b.at - a.at).slice(0, 12).map((x) => ({ t: x.t, x: (x.x || '').slice(0, 240), u: x.u, src: x.src || '', at: x.at })) : [],

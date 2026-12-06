@@ -93,7 +93,9 @@ What the app adds over the website:
 - **Apple Intelligence, on the phone**: where the iPhone has it (iOS 26 or later, turned on), the Paper opens with
   three sentences on the day, and "Ask Daylight" answers a question about it. The model is given the day's facts as
   Daylight has them and told to use nothing else; what it writes is marked as written by Apple Intelligence and as
-  possibly wrong. Nothing is sent anywhere. Settings has a switch for the summary. On other iPhones neither appears,
+  possibly wrong. For a question it is asked twice: first what the question is about (weather, daylight, events,
+  news, companies), then for the answer from those facts alone, which keeps a small model on the subject. The
+  weather facts hold the Weather Service's forecast for the next three periods (this afternoon, tonight, tomorrow). Nothing is sent anywhere. Settings has a switch for the summary. On other iPhones neither appears,
   and "Ask Daylight" gives the plain brief instead.
 - **Widgets**: "Daylight Left" on the Home Screen (small) and the Lock Screen (inline, circular, rectangular), and
   "Today" (medium, large) with the light, the weather, what is on next and the top story. The count of daylight
@@ -193,7 +195,10 @@ Not checked:
 - A first run with no place chosen yet: Siri's actions should say to open Daylight and choose a place, and the
   widgets should say the same. Read in the code, not seen on screen.
 - The on-device model's answers are short and usually right, and can be wrong: in testing it once called an event
-  that had not begun "on now". Its text is always marked.
+  that had not begun "on now", and asked "What is on tonight?" in the afternoon it listed the afternoon's events.
+  Its text is always marked. Checked on December 6, 2026 with ten questions (rain tonight, weather tomorrow, what is
+  on this afternoon, tonight and tomorrow, the news, sunset, companies, one it cannot know): eight answered
+  correctly, the one it cannot know got "Daylight does not have that.", and "What is on tonight?" was the miss.
 
 - A physical iPhone. Real GPS, real notifications delivered while the app is closed, haptics and performance on older
   phones have only been exercised in the simulator, or not at all (haptics).

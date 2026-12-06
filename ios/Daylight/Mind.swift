@@ -39,26 +39,45 @@ nonisolated enum Mind {
         }
     }
 
+    /// The parts of the day's facts. A question is answered from the parts it is about,
+    /// so that the small model on the phone does not answer a question about events with the forecast.
+    enum Part: String, CaseIterable, Sendable { case weather, daylight, events, news, companies }
+
     /// The day's facts, one to a line, as the model is given them.
-    static func facts(_ day: Day, now: Date = Date()) -> String {
+    static func facts(_ day: Day, now: Date = Date(), parts: Set<Part> = Set(Part.allCases), periods: Int = 3) -> String {
         var lines = ["Place: \(day.place.name)\(day.place.st.map { ", \($0)" } ?? "")", "Now: \(now.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute()))"]
-        for alert in day.alerts ?? [] { lines.append("Weather warning in effect: \(alert.event)") }
-        if let weather = day.weather { lines.append("Weather now: \(weather)") }
-        if let rain = day.wx?.rain { lines.append("Chance of rain today: \(Int(rain.rounded())) percent") }
-        if let forecast = day.wx?.forecast, !forecast.isEmpty { lines.append("Forecast: \(forecast)") }
-        lines.append("Daylight: \(day.light(now))")
-        let today = day.today(now)
-        lines.append(today.isEmpty ? "Events for the rest of today: none listed" : "Events for the rest of today:")
-        for e in today.prefix(10) { lines.append("- \(e.ad != true && e.start > now ? "starts at " : "")\(e.timing(now)): \(e.said)\(e.mine == true ? " (the person's own plan)" : "")") }
         let tomorrow = Calendar.current.startOfDay(for: now).addingTimeInterval(86400)
-        let later = day.events(from: tomorrow, to: tomorrow.addingTimeInterval(2 * 86400))
-        if !later.isEmpty { lines.append("Events in the two days after:") }
-        for e in later.prefix(12) { lines.append("- \(e.start.formatted(.dateTime.weekday(.wide))) \(e.time): \(e.said)") }
-        let stories = day.stories ?? []
-        if !stories.isEmpty { lines.append("Headlines in the local paper, newest first:") }
-        for s in stories.prefix(8) { lines.append("- \(s.t)\((s.src ?? "").isEmpty ? "" : " (\(s.src ?? ""))")\((s.x ?? "").isEmpty ? "" : ": \(String((s.x ?? "").prefix(160)))")") }
-        let companies = day.companies ?? []
-        if !companies.isEmpty { lines.append("Stock-exchange-listed companies with headquarters here: \(companies.prefix(15).map { "\($0.n) (\($0.t))" }.joined(separator: ", "))") }
+        let next = tomorrow.formatted(.dateTime.weekday(.wide))      // "Monday"
+        if parts.contains(.weather) {
+            for alert in day.alerts ?? [] { lines.append("Weather warning in effect: \(alert.event)") }
+            if let weather = day.weather { lines.append("Weather now: \(weather)") }
+            if let rain = day.wx?.rain { lines.append("Chance of rain today: \(Int(rain.rounded())) percent") }
+            // "This Afternoon: …", "Tonight: …", "Monday: …"
+            for period in (day.wx?.forecast ?? "").split(whereSeparator: \.isNewline).prefix(periods) {
+                lines.append("Forecast for \(period.hasPrefix(next) ? "tomorrow, " : "")\(period)")
+            }
+        }
+        if parts.contains(.daylight) { lines.append("Daylight: \(day.light(now))") }
+        if parts.contains(.events) {
+            let today = day.today(now)
+            lines.append(today.isEmpty ? "Events for the rest of today: none listed" : "Events for the rest of today:")
+            for e in today.prefix(10) { lines.append("- \(e.ad != true && e.start > now ? "starts at " : "")\(e.timing(now)): \(e.said)\(e.mine == true ? " (the person's own plan)" : "")") }
+            let later = day.events(from: tomorrow, to: tomorrow.addingTimeInterval(2 * 86400))
+            if !later.isEmpty { lines.append("Events in the two days after:") }
+            for e in later.prefix(12) {
+                let weekday = e.start.formatted(.dateTime.weekday(.wide))
+                lines.append("- \(weekday == next ? "tomorrow, " : "")\(weekday) \(e.time): \(e.said)")
+            }
+        }
+        if parts.contains(.news) {
+            let stories = day.stories ?? []
+            lines.append(stories.isEmpty ? "Headlines in the local paper: none" : "Headlines in the local paper, newest first:")
+            for s in stories.prefix(8) { lines.append("- \(s.t)\((s.src ?? "").isEmpty ? "" : " (\(s.src ?? ""))")\((s.x ?? "").isEmpty ? "" : ": \(String((s.x ?? "").prefix(160)))")") }
+        }
+        if parts.contains(.companies) {
+            let companies = day.companies ?? []
+            if !companies.isEmpty { lines.append("Stock-exchange-listed companies with headquarters here: \(companies.prefix(15).map { "\($0.n) (\($0.t))" }.joined(separator: ", "))") }
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -76,7 +95,7 @@ nonisolated enum Mind {
         if #available(iOS 26.0, *) {
             do {
                 let session = LanguageModelSession(instructions: rules)
-                let parts = try await session.respond(to: "Here are the facts.\n\(facts(day))\n\nWrite the three sentences.", generating: InBrief.self, options: GenerationOptions(temperature: 0.2)).content
+                let parts = try await session.respond(to: "Here are the facts.\n\(facts(day, periods: 1))\n\nWrite the three sentences.", generating: InBrief.self, options: GenerationOptions(temperature: 0.2)).content
                 let words = [parts.weather, parts.events, parts.story].map(tidy).filter { !$0.isEmpty }.joined(separator: " ")
                 guard !words.isEmpty else { throw off("refused") }
                 return words
@@ -86,12 +105,28 @@ nonisolated enum Mind {
         throw off("old")
     }
 
-    /// An answer to a question about the day.
+    /// An answer to a question about the day. The model is first asked what the question is about, then given only those facts.
     static func answer(_ question: String, about day: Day) async throws -> String {
-        try await say("Here are the facts.\n\(facts(day))\n\nAnswer this question from the facts only, in as few short sentences as it takes and at most three. Leave out every fact that does not answer the question. If the facts do not hold the answer, reply with exactly: Daylight does not have that.\nQuestion: \(question.prefix(400))")
+        let asked = String(question.prefix(400))
+        let parts = await parts(of: asked)
+        return try await say("Here are the facts.\n\(facts(day, parts: parts))\n\nAnswer this question from the facts only, in as few short sentences as it takes and at most three. Leave out every fact that does not answer the question. If the facts do not hold the answer, reply with exactly: Daylight does not have that.\nQuestion: \(asked)")
     }
 
-    /// One line, no stray spaces, at most `limit` characters ending on a whole sentence where there is one.
+    /// Which parts of the facts a question is about. All of them if the model does not say.
+    static func parts(of question: String) async -> Set<Part> {
+        let all = Set(Part.allCases)
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *), state == "ready" {
+            let session = LanguageModelSession(instructions: "You sort questions about a day in one county by subject. Reply with the subjects only.")
+            guard let about = try? await session.respond(to: "Question: \(question)", generating: About.self, options: GenerationOptions(temperature: 0)).content else { return all }
+            let parts = Set(about.subjects.compactMap { Part(rawValue: "\($0)") })
+            return parts.isEmpty ? all : parts
+        }
+        #endif
+        return all
+    }
+
+    /// One line, no stray spaces, at most 320 characters ending on a whole sentence where there is one.
     private static func tidy(_ text: String) -> String {
         let flat = flatten(text)
         guard flat.count > 320 else { return flat }
@@ -116,7 +151,7 @@ nonisolated enum Mind {
             do {
                 let session = LanguageModelSession(instructions: rules)
                 let reply = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.2, maximumResponseTokens: 220))
-                let words = flatten(reply.content)
+                let words = tidy(reply.content)
                 guard !words.isEmpty else { throw off("refused") }
                 let none = "Daylight does not have that."      // said alone when the facts do not hold the answer; dropped when it trails a real one
                 let rest = words.replacingOccurrences(of: none, with: "").trimmingCharacters(in: .whitespaces)
@@ -139,5 +174,16 @@ nonisolated struct InBrief {
     var events: String
     @Guide(description: "One sentence saying what the newest headline in the local paper reports, and which newsroom it is from. Empty if there are no headlines. Under 30 words.")
     var story: String
+}
+
+/// What a question is about, so that it can be answered from those facts alone.
+@available(iOS 26.0, *)
+@Generable
+nonisolated struct About {
+    @Generable
+    enum Subject { case weather, daylight, events, news, companies }
+
+    @Guide(description: "The one or two subjects the question is about. weather: rain, umbrella, temperature, wind, the forecast, what to wear. daylight: sunrise, sunset, how long it stays light. events: what is on, things to do, when and where something happens, the person's own plans. news: headlines, what the local paper reports. companies: businesses with headquarters here, stocks.", .maximumCount(2))
+    var subjects: [Subject]
 }
 #endif
