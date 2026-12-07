@@ -291,6 +291,7 @@ Checked for v47:
 | The website in a desktop browser, wide | The turns and the credit listed in the side panel beside the map; the company link as the Stocks app's own |
 | Safari on the iPhone 18 Pro Max simulator, iOS 27.2 | Directions from a place's sheet: Safari's two location questions, then a walking route drawn from where the simulator is, with the bar |
 | The iPhone app on the same simulator | Unchanged: the route still comes from Apple Maps and a company still goes to the Stocks app |
+| The live site after release, Safari on the same simulator | The Guide loading at v47; Directions from a place's sheet, Safari's location question allowed, the walking route drawn with the bar |
 
 Not checked for v47: the website installed to a Home Screen, any Android phone, the `stocks://` link opening the
 Stocks app from a browser (the simulators have no Stocks app), a route while moving, a route in another county than
