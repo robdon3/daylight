@@ -84,8 +84,8 @@ What the app adds over the website:
   and Drive, the turns ("Steps"; on a wide screen they are listed in the side panel), a link that starts the same
   trip in the Maps app, and a button that ends it and brings the cards back. Daylight does not speak the turns or
   follow you along the way; for that the trip is handed to the Maps app. The bar says so plainly when Daylight does
-  not know where you are, when Apple has no way there, and when the answer did not arrive. The website has no
-  directions of its own and keeps its link to Apple Maps.
+  not know where you are, when Apple has no way there, and when the answer did not arrive. Since v47 the website
+  draws directions the same way, with the same bar, from a different source: see "The website alongside the app".
 - **Liquid Glass only on the controls**, as Apple's guidance asks: the tab bar and the two map buttons (locate, and
   "Update map"). Content stays plain. Sheets are inset from the screen's edge with corners that follow the screen's.
 - **The sky behind the header is drawn with Metal**: one full-screen shader that blends the website's night, dawn,
@@ -206,14 +206,12 @@ Checked for directions (December 6, 2026):
 | iPhone 18 Pro Max, iOS 27.2 | "Directions" on a place's sheet by tap: the map shown, the line drawn and all of it in view, the bar with time and distance; Drive; "Steps" and "Back to the map"; ending directions, with the cards back and the place still chosen; "Apple Maps" leaving for the Maps app; the three messages (location off; no way there, with a destination at sea; the answer not arriving) |
 | iPhone 16 Pro, iOS 18.5 | A walking route drawn from Apple's blue dot, with the bar |
 | iPhone Duo, iOS 27.2 | Closed: the bar above the tab bar. Open: the turns listed in the side panel beside the map. Unfolding with a route up: the filters and the panel redrawn, the whole route back in view |
-| The website, in a browser | "Directions" is still the link to Apple Maps; no bar; nothing new in the console |
+| The website, in a browser | At v46: "Directions" was still the link to Apple Maps. Since v47 the website has its own directions (below) |
 
 Not checked for directions: a physical iPhone, a route while moving (the line does not follow you; it is the way
 from where you were when you asked), a long drive across several counties, VoiceOver on the bar and the list of
 turns, "Try again" after a failed answer, the bar in daylight colors, and what the Maps app shows after the hand-over (on the simulator Maps stopped
 at its own first-run screens).
-
-The "Open Daylight" shortcut has Feed among its sections. That was built, not run.
 
 Not checked for the Feed: the app with location on (the simulator gave the page no position; "near you" and the
 distances on the cards were seen in a browser with a position set by hand), its haptics, VoiceOver on the cards,
@@ -258,6 +256,47 @@ Known limits:
   under the status strip. It did not happen again in six attempts.
 - On the iPhone Duo's closed screen the system reserves an 84-point column down the right side for the clock and
   camera. The app keeps its content out of that column for the full height of the screen.
+
+## The website alongside the app
+
+The website and the app are the same page, so most of what the app does the website does too. This is where they
+stood at v47 (December 6, 2026), after the two pieces that could be brought over were.
+
+| In the iPhone app | On the website |
+|---|---|
+| Directions drawn on the map, from Apple Maps | The same bar, line and list of turns since v47, from an OpenStreetMap routing server (below) |
+| Listed companies in the Guide and the Feed, opening Apple's Stocks | The same list since v47. On an iPhone, iPad or Mac the link is the Stocks app's own (`stocks://?symbol=`); in any other browser it is Apple's page for the symbol, which leads on to Yahoo Finance, and the page says so |
+| Travel time on a place's sheet, Look Around, Apple's page for a place | Not there. They are Apple Maps services for apps. The sheet shows the distance and direction, and Directions gives the time |
+| The summary at the top of the Paper, and Ask Daylight | Not there. They are written by the model on the iPhone; a web page has no such model to ask, and Daylight has no server to run one |
+| Siri, Shortcuts, widgets, iPhone search | Not there. Only an installed app can offer them |
+| A reminder before an event | Not there. A web page cannot schedule a notification without a server to send it. The event's calendar file is offered instead |
+| Apple's map, the system tab bar, the drawn sky, haptics | The website's own map (Leaflet, OpenStreetMap tiles), tab row and header |
+
+**Directions on the website.** `webRoute` in `app.js` asks `valhalla1.openstreetmap.de`, a public Valhalla server
+run by FOSSGIS e.V. on donations, and returns the same shape `Places.route` does in the app, so everything after
+it (the line, the bar, the turns, the messages) is shared. The request is sent only when Directions is tapped or
+Walk/Drive is switched, never more than once a second, and is posted so that the two positions are not part of an
+address. The server's terms (fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen) ask for: OpenStreetMap
+credit with a link to report map errors (on the list of turns), at most one request a second, no heavy traffic,
+and commercial use only where routing is a small part of the offering. They also ask that a website using the
+servers show an email address for its operator. Daylight shows none, and the same terms already cover one of the
+four Overpass servers it reads places from. A county that adopts Daylight at any scale should run its own router;
+the address is one constant, `ROUTER`.
+
+Checked for v47:
+
+| Where | What was checked |
+|---|---|
+| The website in a desktop browser, phone size | "Directions" on a place's sheet: the map shown, the line drawn and all of it in view, the bar with time and distance; Walk and Drive; "Steps" with the credit and the link to report an error; the messages for no way, no answer (and "Try again", which then loaded), a busy server and location refused; ending directions. Listed companies in the Guide, the full list, the Feed and Settings |
+| The website in a desktop browser, wide | The turns and the credit listed in the side panel beside the map; the company link as the Stocks app's own |
+| Safari on the iPhone 18 Pro Max simulator, iOS 27.2 | Directions from a place's sheet: Safari's two location questions, then a walking route drawn from where the simulator is, with the bar |
+| The iPhone app on the same simulator | Unchanged: the route still comes from Apple Maps and a company still goes to the Stocks app |
+
+Not checked for v47: the website installed to a Home Screen, any Android phone, the `stocks://` link opening the
+Stocks app from a browser (the simulators have no Stocks app), a route while moving, a route in another county than
+Arlington, VoiceOver, and the bar in daylight colors.
+
+The "Open Daylight" shortcut has Feed among its sections. That was built, not run.
 
 ## The decision: the Apple Developer Program
 

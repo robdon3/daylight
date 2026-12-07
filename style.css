@@ -271,7 +271,7 @@ label.lab { display: block; font: 700 11px var(--sans); letter-spacing: .1em; te
 #routebar .rbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
 #routebar .rbtns a.near { text-decoration: none; display: inline-flex; align-items: center; }
 .routing #deck, .routing #deckhead { display: none; }
-#routebar .rsteps { display: none; }
+#routebar .rsteps, #routebar .rsrc { display: none; }
 .rsteps { margin: 10px 0 14px; padding: 0; list-style: none; counter-reset: step; }
 .rsteps li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.35; }
 .rsteps li::before { content: counter(step); color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -667,6 +667,7 @@ button.fmain:active, a.fmain:active { background: color-mix(in srgb, var(--ink) 
   #deck li, #deck li.none { flex: none; max-width: none; }
   #routebar:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
   #routebar .rsteps { display: block; margin: 12px 0 0; overflow-y: auto; min-height: 0; }
+  #routebar .rsrc { display: block; margin: 8px 0 0; }
   #routebar [data-act="route-steps"] { display: none; }
   .paper .loading { column-span: all; }
   #locate { bottom: 28px; }

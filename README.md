@@ -124,7 +124,7 @@ To show anything, the app asks other services for data. Each one sees the phone'
 | Nearby places, outside Arlington | Overpass servers for OpenStreetMap (four volunteer-run mirrors) | Your position rounded to about a block |
 | Map tiles | OpenStreetMap on the website, Apple Maps in the iPhone app | The map squares you look at |
 | Travel time, Look Around and Apple's page for a place, in the iPhone app when you open a place | Apple Maps | That place's name and position, and for the travel time your own position |
-| Directions, in the iPhone app when you ask for them | Apple Maps | Where you are and where you are going |
+| Directions, when you ask for them | Apple Maps in the iPhone app; on the website an OpenStreetMap routing server (Valhalla) run by the volunteer group FOSSGIS in Germany | Where you are and where you are going |
 | County borders (can be turned off in Settings) | U.S. Census Bureau's boundary service | The edges of the map view |
 | Place names, when you use your location or update the map to a new area | OpenStreetMap Nominatim | That spot rounded to about half a mile |
 | Finding a place | Open-Meteo geocoding | The county, city or ZIP you typed |
@@ -132,7 +132,7 @@ To show anything, the app asks other services for data. Each one sees the phone'
 | County facts, river, tides, disasters, verse | Wikidata, USGS, NOAA, FEMA, bible-api.com | The county's code, or a gauge or station number |
 | Bikeshare docks, when you open one | Lyft's public feed | Nothing beyond the request |
 | Siri, Shortcuts, widgets, the summary at the top of the paper and answers to questions, in the iPhone app | None. They read a copy of the day kept on the phone; the summary and answers are written on the phone by Apple Intelligence | Nothing |
-| Listed companies, in the iPhone app | This site (`data/companies.json`, one list for the whole country); Apple's Stocks when you tap one | Nothing beyond the request; Stocks gets the ticker symbol |
+| Listed companies | This site (`data/companies.json`, one list for the whole country); Apple's Stocks when you tap one, or in a browser that is not on an Apple device, Apple's page for the symbol, which leads on to Yahoo Finance | Nothing beyond the request; Stocks or that page gets the ticker symbol |
 | The map software | unpkg.com (pinned to the published file by its checksum) | Nothing beyond the request |
 | Hand-off links and shortcuts | The site you tap | What is in the link: your town's name, or for the forecast link a half-mile position |
 

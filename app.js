@@ -636,21 +636,25 @@ function viewEvents() {
     ${body}${src}${more}</div></div>`;
 }
 function linkRow(i) {
-  const tel = i.u.startsWith('tel:');
+  const tel = i.u.startsWith('tel:'), app = tel || i.u.startsWith('stocks:');      // a link that another app takes: no new tab for it
   return `<li><div class="row" style="--c:${tel ? 'var(--warn)' : 'var(--line)'}">
-    <a class="main" href="${esc(i.u)}"${tel ? '' : ' target="_blank" rel="noopener"'} style="text-decoration:none"><b>${esc(i.t)}</b>${i.d ? `<small style="white-space:normal">${esc(i.d)}</small>` : ''}</a>
+    <a class="main" href="${esc(i.u)}"${app ? '' : ' target="_blank" rel="noopener"'} style="text-decoration:none"><b>${esc(i.t)}</b>${i.d ? `<small style="white-space:normal">${esc(i.d)}</small>` : ''}</a>
     ${i.near && places.some((p) => p.kind === i.near) ? `<button class="near" data-act="nearest" data-kind="${esc(i.near)}">Nearest</button>` : '<span class="go">›</span>'}</div></li>`;
 }
 // Companies listed on the New York Stock Exchange or Nasdaq whose headquarters is in this county (data/companies.json, built by tools/build_companies.py).
-// Only the iPhone app shows them: each one opens in Apple's Stocks app.
+// Each one opens in Apple's Stocks: the iPhone app hands Apple's address to the Stocks app, and a browser on an iPhone, iPad or Mac is given the Stocks app's own link.
+// In any other browser Apple's page for the symbol opens, and that page sends you on to Yahoo Finance.
 let companies = null, companiesJob = null;
 function loadCompanies() {
-  if (!NATIVE || companies || companiesJob) return;
+  if (companies || companiesJob) return;
   companiesJob = fetchJSON('data/companies.json', {}, 15000).then((j) => { companies = j && j.counties ? j : { counties: {} }; }, () => { companies = { counties: {} }; })
     .then(() => { companiesJob = null; if (companiesHere().length) { nativeDay(); if (tab === 'guide' && $('#sheet').hidden) render(); } });
 }
 const companiesHere = () => { const f = me.county ? me.county.fips : pack ? pack.fips : ''; return (companies && f && companies.counties[f]) || []; };
-const stockRow = ([t, n]) => linkRow({ t: n, d: t, u: `https://stocks.apple.com/symbol/${encodeURIComponent(t)}` });
+const STOCKS_APP = !NATIVE && /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+const stockLink = (t) => STOCKS_APP ? `stocks://?symbol=${encodeURIComponent(t)}` : `https://stocks.apple.com/symbol/${encodeURIComponent(t)}`;
+const STOCKS_SAY = NATIVE || STOCKS_APP ? 'in Apple’s Stocks' : 'on Apple’s Stocks page, which leads on to Yahoo Finance';
+const stockRow = ([t, n]) => linkRow({ t: n, d: t, u: stockLink(t) });
 // The stories in today's paper that name a place on the map, each with that place. A name counts when it is at least two words and ten letters,
 // is spelled in the story exactly as on the map, and belongs to one place only (a chain with several branches says nothing about which).
 function storyPlaces() {
@@ -693,10 +697,10 @@ function viewGuide() {
   const g = guide || countyGuide();
   const block = (sc) => `<h2 class="sec">${esc(sc.t)}</h2><ul class="rows">${sc.items.map(linkRow).join('')}</ul>`;
   const hand = handoffs();
-  if (NATIVE && !companies) loadCompanies();
-  const cos = NATIVE ? companiesHere() : [];
+  if (!companies) loadCompanies();
+  const cos = companiesHere();
   const stocks = cos.length ? `<h2 class="sec">Listed companies based here${cos.length > 5 ? ` <span role="button" tabindex="0" aria-label="All ${cos.length} companies" data-act="companies" style="cursor:pointer">all ${cos.length} ›</span>` : ''}</h2>
-    <ul class="rows">${cos.slice(0, 5).map(stockRow).join('')}</ul><p class="fine" style="margin:6px 2px 0">Each opens in Apple’s Stocks. The headquarters are as Wikipedia and Wikidata list them.</p>` : '';
+    <ul class="rows">${cos.slice(0, 5).map(stockRow).join('')}</ul><p class="fine" style="margin:6px 2px 0">Each opens ${STOCKS_SAY}. The headquarters are as Wikipedia and Wikidata list them.</p>` : '';
   const more = hand.length ? `<h2 class="sec lead">Other services</h2><p class="fine" style="margin:-4px 2px 2px">These links open other sites, most with ${esc(cityName())} already filled in. Daylight is not affiliated with them.</p>${hand.map(block).join('')}` : '';
   const waiting = !pack && !browse ? packFor(origin()) : null;      // this place has its own guide, and it has not arrived
   const abroad = !me.county && me.outside === placeKey(origin()) ? '<p class="empty">Daylight covers United States counties. The map and the weather work here; the guide, the paper and the calendars do not.</p>' : '';
@@ -855,8 +859,8 @@ function feedLinks(ctx) {          // one thing the county does for you, from th
   }
   return out;
 }
-function feedCos(ctx) {            // the iPhone app: a company with its headquarters here
-  const cos = NATIVE ? companiesHere() : [];
+function feedCos(ctx) {            // a company with its headquarters here
+  const cos = companiesHere();
   return cos.map(([t, n]) => ({ k: 'c:' + t, type: 'co', t, n, total: cos.length, s: 1.5 + ctx.rnd() * 2 })).filter((c) => !ctx.had.has(c.k) && ctx.ago(c.k) >= 30);
 }
 function feedSky(ctx) {            // a weather warning, the sun about to set or rise, the forecast for this part of the day
@@ -1000,8 +1004,8 @@ function feedCard(c, ctx) {
   }
   if (c.type === 'link') return `<li class="fcard" data-k="${k}" style="--c:var(--line)"><a class="fmain" href="${esc(c.u)}" target="_blank" rel="noopener">${eye(`Guide · ${c.sec}`)}
       <b class="ftitle">${esc(c.t)}</b><span class="fsub">${esc(c.x)}</span></a>${foot('it is one of the services in the Guide')}</li>`;
-  if (c.type === 'co') return `<li class="fcard" data-k="${k}" style="--c:var(--line)"><a class="fmain" href="https://stocks.apple.com/symbol/${encodeURIComponent(c.t)}" target="_blank" rel="noopener">${eye(`Listed company · ${c.t}`)}
-      <b class="ftitle">${esc(c.n)}</b><span class="fsub">Its headquarters is in ${esc(hereName())}. Opens in Apple’s Stocks.</span></a>${foot(c.total > 1 ? `it is one of ${c.total} listed companies based here` : 'it is the listed company based here')}</li>`;
+  if (c.type === 'co') return `<li class="fcard" data-k="${k}" style="--c:var(--line)"><a class="fmain" href="${esc(stockLink(c.t))}"${STOCKS_APP ? '' : ' target="_blank" rel="noopener"'}>${eye(`Listed company · ${c.t}`)}
+      <b class="ftitle">${esc(c.n)}</b><span class="fsub">Its headquarters is in ${esc(hereName())}. Opens ${STOCKS_SAY}.</span></a>${foot(c.total > 1 ? `it is one of ${c.total} listed companies based here` : 'it is the listed company based here')}</li>`;
   if (c.type === 'alert') return `<li class="fcard alert" data-k="${k}"><button class="fmain" data-act="tab" data-tab="paper">${eye('Weather warning')}
       <b class="ftitle">${esc(c.t)}</b>${c.x ? `<span class="fsub">${esc(c.x)}</span>` : ''}</button><div class="ffoot"><span>From the National Weather Service. The Paper has the forecast.</span></div></li>`;
   if (c.type === 'sky') {
@@ -1577,7 +1581,7 @@ async function readLink() {                        // ?c=<county code> opens str
 
 // ------------------------------------------------------------------ staying current
 // Nothing is pushed to the phone. Daylight asks again each time it is opened, and every five minutes while it stays open.
-const APP_V = 46;
+const APP_V = 47;
 const K_BIKES = 'daylight.bikes';
 let liveAt = 0, liveJob = null, vCheckAt = 0, vToasted = false, bikeStatus = null, newSince = 0;
 const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -2570,8 +2574,7 @@ function placeSheet(id) {
       ${openState(p) ? `<span><b style="color:var(--${openState(p).open && !openState(p).soon ? 'ok' : 'warn'})">${esc(openState(p).text)}</b></span>` : ''}${p.hours ? `<span>Hours: ${esc(p.hours)}</span>` : ''}${awayText(p) ? `<span>${arrowTo(p)} ${esc(awayText(p))}${wayTo(p) ? ` to the ${wayTo(p).word}` : ''}</span>` : ''}
       ${me.been[id] ? `<span>Been there ${esc(me.been[id])}</span>` : ''}</div>
     <div class="btns">
-      ${NATIVE && NATIVE.route ? `<button class="primary slim" data-act="route" data-id="${esc(id)}">Directions</button>`
-        : `<a class="primary slim" href="https://maps.apple.com/?daddr=${p.lat},${p.lon}&dirflg=w&q=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Directions</a>`}
+      <button class="primary slim" data-act="route" data-id="${esc(id)}">Directions</button>
       <button class="ghost" data-act="show-on-map" data-id="${esc(id)}">Show on map</button>
       <button class="ghost${me.saved[id] ? ' on' : ''}" data-act="save-place" data-id="${esc(id)}">${me.saved[id] ? '★ Saved' : '☆ Save'}</button>
       <button class="ghost${me.been[id] ? ' on' : ''}" data-act="been" data-id="${esc(id)}">${me.been[id] ? '✓ Been there' : 'I’ve been here'}</button>
@@ -2604,9 +2607,40 @@ function showApple(p) {
     el.hidden = false;
   }).catch(() => {});
 }
-// ---- directions, in the iPhone app: the way to a place from Apple Maps, drawn on the map here, with the time, the distance and the turns in words.
+// ---- directions: the way to a place, drawn on the map here, with the time, the distance and the turns in words.
+// The iPhone app asks Apple Maps. The website asks a public OpenStreetMap routing server (Valhalla, run by FOSSGIS e.V. on donations),
+// only when Directions is tapped, and never more than once a second: that is the server's rule.
 // Spoken turn-by-turn stays with the Maps app, which the bar links to. The website has no router of its own and goes on handing the trip to Maps.
 let route = null, routeLayer = null, routeJob = 0;      // route: { to: { k, lat, lon, name }, by, state: 'loading' | 'ok' | 'none' | 'failed' | 'nowhere', from, minutes, meters, steps, notes, line }
+const ROUTER = 'https://valhalla1.openstreetmap.de/route';
+const ROUTE_BY = NATIVE && NATIVE.route ? 'Apple Maps' : 'OpenStreetMap';
+const ROUTE_SRC = ROUTE_BY === 'Apple Maps' ? 'The way is from Apple Maps.' : 'The way is worked out from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> data by a volunteer-run server (FOSSGIS). If a street is wrong, <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">report it to OpenStreetMap</a>.';
+let routedAt = 0;
+async function webRoute({ lat, lon, from, by }) {      // the same answer the iPhone app gives: minutes, meters, line (lat, lon, lat, lon…), steps, notes; or { error }
+  const wait = routedAt + 1100 - Date.now();
+  if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+  routedAt = Date.now();
+  const ask = { locations: [{ lat: from[0], lon: from[1] }, { lat, lon }], costing: by === 'drive' ? 'auto' : 'pedestrian', units: 'kilometers', directions_options: { language: 'en-US' } };
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
+  let res, d = null;
+  try { res = await fetch(ROUTER, { method: 'POST', body: JSON.stringify(ask), signal: stop.signal }); d = await res.json(); } catch { return { error: 'failed' }; } finally { clearTimeout(timer); }      // posted, so that the two positions are not part of an address
+  const leg = d && d.trip && d.trip.legs && d.trip.legs[0];
+  if (!res.ok || !leg) return { error: d && [154, 170, 171, 442].includes(d.error_code) ? 'none' : 'failed' };      // too far for this way of going, cut off, nowhere near a road, no path
+  const line = [], str = leg.shape || '';
+  for (let i = 0, la = 0, lo = 0; i < str.length;) {      // the line comes packed: steps of a millionth of a degree, five bits to a character
+    for (const which of [0, 1]) {
+      let shift = 0, n = 0, c;
+      do { c = str.charCodeAt(i++) - 63; n |= (c & 31) << shift; shift += 5; } while (c >= 32 && i < str.length);
+      const step = n & 1 ? ~(n >> 1) : n >> 1;
+      if (which) lo += step; else la += step;
+    }
+    line.push(Math.round(la / 10) / 1e5, Math.round(lo / 10) / 1e5);
+  }
+  const turns = leg.maneuvers || [], sum = d.trip.summary || {};
+  return { minutes: Math.max(1, Math.round((sum.time || 0) / 60)), meters: Math.round((sum.length || 0) * 1000), line,
+    steps: turns.map((m, i) => ({ text: m.instruction || '', meters: i ? Math.round((turns[i - 1].length || 0) * 1000) : 0 })).filter((x) => x.text),      // meters: how far you go before this turn
+    notes: [sum.has_toll && 'This way has a toll.', sum.has_ferry && 'This way takes a ferry.'].filter(Boolean) };
+}
 const routeLink = (r) => `https://maps.apple.com/?daddr=${r.to.lat},${r.to.lon}&dirflg=${r.by === 'drive' ? 'd' : 'w'}&q=${encodeURIComponent(r.to.name)}`;
 async function startRoute(to, by) {
   const job = ++routeJob;
@@ -2622,7 +2656,7 @@ async function startRoute(to, by) {
   if (!route.by) route.by = metersBetween(from, to) < 2400 ? 'walk' : 'drive';      // a walk up to about a mile and a half, a drive beyond
   drawRoute();
   let a = null;
-  try { a = await NATIVE.route({ lat: to.lat, lon: to.lon, from: [from.lat, from.lon], by: route.by }); } catch { /* said below */ }
+  try { a = await (NATIVE && NATIVE.route ? NATIVE.route : webRoute)({ lat: to.lat, lon: to.lon, from: [from.lat, from.lon], by: route.by }); } catch { /* said below */ }
   if (job !== routeJob) return;
   if (!a || !Array.isArray(a.line) || a.line.length < 4) { route.state = a && a.error === 'none' ? 'none' : 'failed'; return drawRoute(); }
   Object.assign(route, { state: 'ok', minutes: a.minutes, meters: a.meters, steps: a.steps || [], notes: a.notes || [], line: a.line });
@@ -2665,21 +2699,21 @@ function drawRoute(fit) {            // the bar over the cards, and the line on 
   const r = route, how = r.by === 'drive' ? 'by car' : 'on foot';
   const line = r.state === 'ok' ? `<b>${esc(feedSpan(r.minutes))} ${how}</b><span>${esc(farText(r.meters))} · to ${esc(r.to.name)}</span>`
     : r.state === 'loading' ? `<b>Finding the way…</b><span>to ${esc(r.to.name)}</span>`
-    : r.state === 'nowhere' ? `<b>Daylight does not know where you are.</b><span>Turn on location for Daylight to get directions from where you are, or open the trip in Apple Maps.</span>`
-    : r.state === 'none' ? `<b>Apple Maps has no way ${how} from where you are.</b><span>to ${esc(r.to.name)}</span>`
-    : `<b>The directions did not load.</b><span>${navigator.onLine === false ? 'You are offline.' : 'Apple Maps did not answer.'} <button class="near" data-act="route-again">Try again</button></span>`;
+    : r.state === 'nowhere' ? `<b>Daylight does not know where you are.</b><span>${NATIVE ? 'Turn on location for Daylight' : 'Allow location for this site'} to get directions from where you are, or open the trip in Apple Maps.</span>`
+    : r.state === 'none' ? `<b>${ROUTE_BY} has no way ${how} from where you are.</b><span>to ${esc(r.to.name)}</span>`
+    : `<b>The directions did not load.</b><span>${navigator.onLine === false ? 'You are offline.' : `${ROUTE_BY === 'Apple Maps' ? 'Apple Maps' : 'The directions service'} did not answer.`} <button class="near" data-act="route-again">Try again</button></span>`;
   const pick = (by, label) => `<button class="pill${r.by === by ? ' on' : ''}" data-act="route-by" data-by="${by}" aria-pressed="${r.by === by}">${label}</button>`;
   bar.innerHTML = `<div class="rtop"><div class="rsay" role="status">${line}</div><button class="rx" data-act="route-end" aria-label="End directions">×</button></div>
     <div class="rbtns">${r.state === 'nowhere' ? '' : pick('walk', 'Walk') + pick('drive', 'Drive')}${r.state === 'ok' && r.steps.length ? '<button class="near" data-act="route-steps">Steps</button>' : ''}
       <a class="near" href="${esc(routeLink(r))}" target="_blank" rel="noopener">Apple Maps</a></div>
-    ${r.state === 'ok' && r.steps.length ? routeSteps(r) : ''}`;      // the turns are listed here where the screen is wide; on a narrow one they are behind "Steps"
+    ${r.state === 'ok' && r.steps.length ? `${routeSteps(r)}<p class="fine rsrc">${ROUTE_SRC}</p>` : ''}`;      // the turns are listed here where the screen is wide; on a narrow one they are behind "Steps"
 }
 const routeSteps = (r) => `<ol class="rsteps">${r.steps.map((s) => `<li><span>${esc(s.text)}</span>${s.meters >= 5 ? `<small>after ${esc(farText(s.meters))}</small>` : ''}</li>`).join('')}</ol>`;
 function routeSheet() {
   const r = route;
   if (!r || r.state !== 'ok') return;
   openSheet(`<h3>${esc(feedSpan(r.minutes))} ${r.by === 'drive' ? 'by car' : 'on foot'} to ${esc(r.to.name)}</h3>
-    <p class="fine">${esc(farText(r.meters))}, from where you are. The way is from Apple Maps.</p>
+    <p class="fine">${esc(farText(r.meters))}, from where you are. ${ROUTE_SRC}</p>
     ${r.notes.length ? `<p class="fine">${r.notes.map(esc).join(' ')}</p>` : ''}
     ${routeSteps(r)}
     <div class="btns"><a class="primary slim" href="${esc(routeLink(r))}" target="_blank" rel="noopener">Start in Apple Maps</a><button class="ghost" data-act="close-sheet">Back to the map</button></div>
@@ -2795,19 +2829,20 @@ function settingsSheet() {
       <li><b>Which county you are in</b> (National Weather Service) and <b>nearby places</b> outside Arlington (OpenStreetMap's Overpass servers, run by volunteer groups): your position rounded to about a block.</li>
       <li><b>The map</b> (${NATIVE && NATIVE.map ? 'Apple Maps' : 'OpenStreetMap'}) and <b>county borders</b> (U.S. Census Bureau; you can turn borders off above): the part of the map you are looking at.</li>${NATIVE && NATIVE.place ? `
       <li><b>Travel time, Look Around and Apple's page for a place</b> (Apple Maps), when you open a place: that place's name and position, and for the travel time your own position.</li>
-      <li><b>Directions</b> (Apple Maps), when you ask for them: where you are and where you are going.</li>` : ''}
+      <li><b>Directions</b> (Apple Maps), when you ask for them: where you are and where you are going.</li>` : `
+      <li><b>Directions</b> (an OpenStreetMap routing server run by the volunteer group FOSSGIS in Germany), when you ask for them: where you are and where you are going.</li>`}
       <li><b>Place names</b> (OpenStreetMap Nominatim), when you use your location or update the map to a new area: that spot rounded to about half a mile.</li>
       <li><b>Finding a place</b> (Open-Meteo): the county, city or ZIP you typed.</li>
       <li><b>The paper and the guide</b> (the newsrooms named in the paper, Wikidata, USGS, NOAA, FEMA): the county's name or code. The verse comes from bible-api.com.</li>
       <li><b>Bikeshare docks</b> (Lyft's public feed), when you open one. ${NATIVE ? `</li>
       <li><b>County listings and calendars</b> (the Daylight website, hosted by GitHub): the code of the county you open.` : `<b>The map software</b> itself loads from unpkg.com.`}</li>${NATIVE && NATIVE.day ? `
-      <li><b>Siri, Shortcuts, the widgets and the summary in the paper</b>: nothing is sent. Daylight keeps a copy of the day on this iPhone (the weather, events, headlines and your saved places) for them to read. The summary and the answers to questions are written on this iPhone by Apple Intelligence, where the iPhone has it.</li>
-      <li><b>Listed companies</b> (the Daylight website): one list for the whole country, the same for everyone. Tapping a company opens Apple's Stocks with its ticker symbol.</li>` : ''}
+      <li><b>Siri, Shortcuts, the widgets and the summary in the paper</b>: nothing is sent. Daylight keeps a copy of the day on this iPhone (the weather, events, headlines and your saved places) for them to read. The summary and the answers to questions are written on this iPhone by Apple Intelligence, where the iPhone has it.</li>` : ''}
+      <li><b>Listed companies</b> (the Daylight website): one list for the whole country, the same for everyone. Tapping a company opens it ${STOCKS_SAY}, with its ticker symbol.</li>
     </ul>
     <h4>Sources</h4>
-    <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}.${NATIVE && NATIVE.map ? ' The map, travel times and Look Around: Apple Maps.' : ''} Weather: Open-Meteo and the National Weather Service.
+    <p class="fine">Places and place names: © OpenStreetMap contributors${pack ? ', and Arlington County open data' : ''}.${NATIVE && NATIVE.map ? ' The map, travel times, directions and Look Around: Apple Maps.' : ' Directions: worked out from OpenStreetMap data by FOSSGIS’s Valhalla server.'} Weather: Open-Meteo and the National Weather Service.
       County borders and the list of counties: U.S. Census Bureau. Rivers and earthquakes: USGS. Tides: NOAA. Disaster declarations: FEMA. County facts and local listings: Wikidata.
-      Events: the calendars named on the Happening tab. News: the outlets named under each item. Verse: World English Bible, from bible-api.com.${NATIVE && NATIVE.day ? ' Listed companies and their headquarters: Wikipedia, Wikidata and the Nasdaq Trader symbol directory.' : ''}</p>`);
+      Events: the calendars named on the Happening tab. News: the outlets named under each item. Verse: World English Bible, from bible-api.com. Listed companies and their headquarters: Wikipedia, Wikidata and the Nasdaq Trader symbol directory.</p>`);
   showStorage();
 }
 
@@ -2936,7 +2971,7 @@ const ACTIONS = {
   },
   place: (el) => placeSheet(el.dataset.id),
   companies: () => { const cos = companiesHere(); if (cos.length) openSheet(`<h3>Listed companies based in ${esc(hereName())}</h3><ul class="rows">${cos.map(stockRow).join('')}</ul>
-    <p class="fine" style="margin-top:12px">Companies on the New York Stock Exchange or Nasdaq${companies.at ? `, as of ${esc(companies.at)}` : ''}. Each opens in Apple’s Stocks. Headquarters: Wikipedia’s S&amp;P index lists and Wikidata, which anyone can correct. Listings: Nasdaq Trader.</p>`); },
+    <p class="fine" style="margin-top:12px">Companies on the New York Stock Exchange or Nasdaq${companies.at ? `, as of ${esc(companies.at)}` : ''}. Each opens ${STOCKS_SAY}. Headquarters: Wikipedia’s S&amp;P index lists and Wikidata, which anyone can correct. Listings: Nasdaq Trader.</p>`); },
   event: (el) => { const e = findEvent(el.dataset.id); if (e && tab === 'feed') feedLike('e:' + catOf(e), 0.5); eventSheet(el.dataset.id); },
   'feed-more': () => {
     const r = feedDeal();
@@ -2987,7 +3022,7 @@ const ACTIONS = {
     filter = best.g.id; resetSearch(); focus = best; chosen = 'p:' + best.id; chosenAuto = false; tab = 'map'; render(); placeSheet(best.id);
   },
   'apple-show': (el) => { if (NATIVE && NATIVE.placeShow) NATIVE.placeShow(el.dataset.what); },
-  route: (el) => {                    // the iPhone app: the way there, on the map here
+  route: (el) => {                    // the way there, on the map here
     const p = byId.get(el.dataset.id);
     if (!p) return;
     if (!shownPlaces().includes(p)) { filter = p.g.id; resetSearch(); }
